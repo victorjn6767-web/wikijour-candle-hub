@@ -8,7 +8,7 @@ const { sign, sha256 } = require('./sign');
 const EPOCH = 946684800, CAND = 'candidate/manifest.json';
 const dayName = (sym, d, sha) => `raw/${sym}/${d.slice(0, 4)}/${d.slice(5, 7)}/${d.slice(8, 10)}.${sha.slice(0, 16)}.bi5`;
 class Publisher {
-  constructor({ store, sym, digits }) { this.s = store; this.sym = sym; this.digits = digits; this.state = null; }
+  constructor({ store, sym, digits, shared }) { this.s = store; this.sym = sym; this.digits = digits; this.state = null; this._sh = shared || this; }   // `shared`: one holder for several symbols in the same run, so they extend ONE candidate manifest instead of overwriting each other
   async load() { const b = await this.s.get('hub-raw', `state/${this.sym}.json`); this.state = b ? JSON.parse(b.toString('utf8')) : { days: {} }; return this.state; }
   async save() { await this.s.put('hub-raw', `state/${this.sym}.json`, Buffer.from(JSON.stringify(this.state)), { upsert: true }); }
   // fetchDay(date) -> { kind:'ok', buf } | { kind:'none' } | { kind:'fail' }. Returns { fetched, skipped, failed }.
@@ -55,7 +55,7 @@ class Publisher {
     const bytes = encode(rows, this.digits, 1);
     return { complete: true, bytes, rows: rows.length, firstMin: rows.length ? (rows[0].t - EPOCH) / 60 : 0, lastMin: rows.length ? (rows[rows.length - 1].t - EPOCH) / 60 : 0 };
   }
-  async candidate() { if (!this._cand) { const b = await this.s.get('hub-raw', CAND); this._cand = b ? parse(b) : { schema: 1, seq: 1, generated: new Date(0).toISOString(), symbols: {} }; } return this._cand; }   // read ONCE per run: never re-read what this run just wrote
+  async candidate() { const h = this._sh; if (!h._cand) { const b = await this.s.get('hub-raw', CAND); h._cand = b ? parse(b) : { schema: 1, seq: 1, generated: new Date(0).toISOString(), symbols: {} }; } return h._cand; }   // read ONCE per run: never re-read what this run just wrote
   // Upload a built month as a new immutable version (skipped when identical to the current one) and record it in the candidate manifest.
   async publishMonth(month, built) {
     const cand = await this.candidate(), s = cand.symbols[this.sym] || (cand.symbols[this.sym] = { side: 'bid', digits: this.digits, months: {} }), prev = s.months[month], sha = sha256(built.bytes);
