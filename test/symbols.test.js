@@ -1,12 +1,13 @@
 'use strict';
 const test = require('node:test'), assert = require('node:assert');
 const S = require('../src/symbols');
-test('registry: 22 symbols, valid unique hub names, digits follow the app scale rule', () => {
-  assert.strictEqual(S.IDS.length, 22);
-  const d = id => S.REG[id].digits;
-  assert.deepStrictEqual([d('XAUUSD'), d('EURUSD'), d('USDJPY'), d('EURJPY'), d('USA30IDXUSD'), d('JPNIDXJPY'), d('BRENTCMDUSD'), d('BTCUSD'), d('ETHUSD'), d('XAGUSD')], [3, 5, 3, 3, 3, 3, 3, 1, 1, 3]);
-  assert.strictEqual(S.REG.USATECHIDXUSD.sym, 'USTECHIDXUSD'); assert.strictEqual(S.REG.USATECHIDXUSD.dkid, 'USATECHIDXUSD');
+test('registry: exactly the owner\'s 20 symbols, confirmed Dukascopy ids, digits follow the app scale rule', () => {
+  assert.deepStrictEqual(S.IDS, 'AUDCAD AUDUSD XAUUSD US30 NDX100 SPX500 EURUSD GBPUSD GBPJPY GBPCAD USDJPY USDCHF USDCAD NZDUSD EURJPY CADJPY UKOUSD USOUSD XAGUSD CHFJPY'.split(' '));
+  const d = id => S.REG[id].digits, k = id => S.REG[id].dkid;
+  assert.deepStrictEqual([k('US30'), k('NDX100'), k('SPX500'), k('UKOUSD'), k('USOUSD'), k('XAUUSD')], ['USA30IDXUSD', 'USATECHIDXUSD', 'USA500IDXUSD', 'BRENTCMDUSD', 'LIGHTCMDUSD', 'XAUUSD']);
+  assert.deepStrictEqual([d('XAUUSD'), d('EURUSD'), d('AUDCAD'), d('USDJPY'), d('CADJPY'), d('CHFJPY'), d('US30'), d('NDX100'), d('SPX500'), d('UKOUSD'), d('USOUSD'), d('XAGUSD')], [3, 5, 5, 3, 3, 3, 3, 3, 3, 3, 3, 3]);
   for (const r of Object.values(S.REG)) assert.match(r.sym, /^[A-Z0-9]{3,12}$/);
+  for (const x of ['BTCUSD', 'ETHUSD', 'EURGBP']) assert.ok(!S.REG[x], x + ' is not in the fixed list');
 });
 test('plan: only complete months, chunked, inputs match the upload workflow', () => {
   const p = S.plan({ ids: ['XAUUSD', 'EURUSD'], fromMonth: '2025-11', toMonth: '2026-11', today: '2026-11-29', chunk: 6 });

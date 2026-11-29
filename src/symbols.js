@@ -1,10 +1,10 @@
 'use strict';
 // Symbol registry + offline batch planner. No network, no secrets, nothing is published from here.
 // Digits mirror the app's own Dukascopy scale rule (dkScale0): JPY crosses / metals / indices / commodities 1e3, BTC & ETH 10, everything else 1e5.
-// The Hub symbol must match the manifest rule /^[A-Z0-9]{3,12}$/, so a longer Dukascopy id gets an explicit short alias.
-const IDS = ['XAUUSD', 'GBPUSD', 'USDJPY', 'EURUSD', 'USA30IDXUSD', 'XAGUSD', 'USATECHIDXUSD', 'USA500IDXUSD', 'NZDUSD', 'AUDUSD', 'USDCAD', 'USDCHF',
-  'LIGHTCMDUSD', 'BRENTCMDUSD', 'DEUIDXEUR', 'EURGBP', 'EURJPY', 'GBPJPY', 'ETHUSD', 'GBRIDXGBP', 'JPNIDXJPY', 'BTCUSD'];
-const ALIAS = { USATECHIDXUSD: 'USTECHIDXUSD' };
+// The 20 fixed traditional symbols, exactly as the product owner listed them (2026-11-29). `sym` is the Hub/app name, `dk` the confirmed Dukascopy id.
+const LIST = [['AUDCAD'], ['AUDUSD'], ['XAUUSD'], ['US30', 'USA30IDXUSD'], ['NDX100', 'USATECHIDXUSD'], ['SPX500', 'USA500IDXUSD'], ['EURUSD'], ['GBPUSD'], ['GBPJPY'], ['GBPCAD'],
+  ['USDJPY'], ['USDCHF'], ['USDCAD'], ['NZDUSD'], ['EURJPY'], ['CADJPY'], ['UKOUSD', 'BRENTCMDUSD'], ['USOUSD', 'LIGHTCMDUSD'], ['XAGUSD'], ['CHFJPY']];
+const IDS = LIST.map(x => x[0]);
 const SYM = /^[A-Z0-9]{3,12}$/;
 function digitsFor(id) {
   if (/JPY$/.test(id) && !/IDX/.test(id)) return 3;
@@ -12,9 +12,9 @@ function digitsFor(id) {
   if (/^(BTC|ETH)/.test(id)) return 1;
   return 5;
 }
-const REG = Object.fromEntries(IDS.map(id => [id, { dkid: id, sym: ALIAS[id] || id, digits: digitsFor(id) }]));
+const REG = Object.fromEntries(LIST.map(([sym, dk]) => [sym, { dkid: dk || sym, sym, digits: digitsFor(dk || sym) }]));
 for (const r of Object.values(REG)) if (!SYM.test(r.sym)) throw new Error('registry: bad hub symbol ' + r.sym);
-if (new Set(Object.values(REG).map(r => r.sym)).size !== IDS.length) throw new Error('registry: duplicate hub symbol');
+if (new Set(Object.values(REG).map(r => r.sym)).size !== IDS.length || IDS.length !== 20) throw new Error('registry: must be exactly 20 distinct symbols');
 
 const pad = n => String(n).padStart(2, '0'), lastDay = (y, m) => new Date(Date.UTC(y, m, 0)).getUTCDate();
 // A month counts as complete only once its last UTC day is at least 2 days in the past (same "recent" rule as the upload job).
