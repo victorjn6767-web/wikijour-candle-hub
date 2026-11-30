@@ -8,7 +8,22 @@ const { execFileSync } = require('child_process'), fs = require('fs'), path = re
 const GH = process.env.GH_BIN || 'gh', REPO = process.env.GITHUB_REPOSITORY, UP = process.env.UPLOAD_WORKFLOW || 'hub-upload.yml', UPREF = process.env.UPLOAD_REF || 'stage1-hub-storage',
   SELF = 'hub-batch.yml', BR = process.env.STATE_BRANCH || 'hub-state', FILE = 'progress.json', DRY = process.env.DRY === 'true',
   SC = process.env.SLEEP_SCALE === undefined ? 1 : +process.env.SLEEP_SCALE, MAXTRY = +(process.env.MAX_ATTEMPTS || 8), BUDGET = +(process.env.BUDGET_MIN || 330) * 60e3;
-const PLAN = JSON.parse(fs.readFileSync(process.env.PLAN_FILE || path.join(__dirname, '..', 'ops', 'hub-plan.json'), 'utf8')).chunks, T0 = Date.now();
+const BASE = JSON.parse(fs.readFileSync(process.env.PLAN_FILE || path.join(__dirname, '..', 'ops', 'hub-plan.json'), 'utf8')).chunks, T0 = Date.now();
+// Automatic new-month chunks: for each of the 20 fixed symbols, one monthly chunk per calendar month after the last month in the base plan, but only
+// once the month is over plus GRACE_D days (Dukascopy publishes with a delay; the publisher also refuses incomplete months, so this only avoids wasted tries).
+const GRACE_D = +(process.env.GRACE_DAYS || 3), TODAY = process.env.TODAY ? new Date(process.env.TODAY + 'T00:00:00Z') : new Date();
+function generate() {
+  const f = process.env.SYMBOLS_FILE || path.join(__dirname, '..', 'ops', 'symbols.json'); if (!fs.existsSync(f)) return [];
+  const syms = JSON.parse(fs.readFileSync(f, 'utf8')).symbols, last = BASE.map(c => c.to).sort().pop(), out = [], have = new Set(BASE.map(c => `${c.sym}|${c.from}|${c.to}`));
+  let y = +last.slice(0, 4), m = +last.slice(5, 7) + 1; if (m > 12) { m = 1; y++; }
+  for (;; m++) {
+    if (m > 12) { m = 1; y++; } const end = new Date(Date.UTC(y, m, 0)), ok = end.getTime() + GRACE_D * 864e5 < TODAY.getTime(); if (!ok) break;
+    const from = `${y}-${String(m).padStart(2, '0')}-01`, to = end.toISOString().slice(0, 10);
+    for (const x of syms) if (!have.has(`${x.sym}|${from}|${to}`)) out.push({ sym: x.sym, dkid: x.dkid, from, to, digits: x.digits, gen: true });
+  }
+  return out;
+}
+const GEN = generate(), PLAN = BASE.concat(GEN), GENK = new Set(GEN.map(c => `${c.sym}|${c.from}|${c.to}`));
 const key = c => `${c.sym}|${c.from}|${c.to}`, sleep = ms => new Promise(r => setTimeout(r, ms * SC)), log = m => console.log(new Date().toISOString().slice(11, 19), m);
 function gh(args, input) {
   for (let i = 0; ; i++) {
@@ -44,7 +59,7 @@ async function runChunk(c) {
   for (;;) { const r = JSON.parse(gh(['run', 'view', String(id), '--json', 'status,conclusion'])); if (r.status === 'completed') return { ok: r.conclusion === 'success', run: id, why: r.conclusion, ms: Date.now() - t }; if (Date.now() - t > 55 * 60e3) return { ok: false, run: id, why: 'timeout waiting' }; await sleep(30e3); }
 }
 const SIGN = process.env.SIGN_WORKFLOW || 'hub-sign.yml', crypto = require('crypto');
-const planSig = st => crypto.createHash('sha256').update(PLAN.map(key).sort().join('\n')).digest('hex').slice(0, 16);
+const planSig = st => crypto.createHash('sha256').update(PLAN.filter(c => (st.chunks[key(c)] || {}).status === 'done').map(key).sort().join('\n')).digest('hex').slice(0, 16);
 // Final stage: after every chunk is done, sign exactly once per plan version. hub-sign itself refuses incomplete data (finalize) and re-verifies every
 // month file the way the app does before it reports success; a failed or half-finished sign never publishes, and is retried with backoff.
 async function runSign() {
@@ -60,10 +75,11 @@ async function runSign() {
   ensureBranch(); let cur = loadState(), st, sha;
   if (!cur) { st = init(); if (!DRY) sha = save(st, null, 'init progress'); log(`state initialised: ${Object.values(st.chunks).filter(x => x.status === 'done').length} seeded done of ${PLAN.length}`); } else { st = cur.s; sha = cur.sha; for (const c of PLAN) st.chunks[key(c)] = st.chunks[key(c)] || { status: 'pending', attempts: 0 }; }
   for (;;) {
+    for (const c of GEN) { const x = st.chunks[key(c)]; if (x && x.status === 'blocked' && Date.now() - Date.parse(x.blocked_at || 0) > 864e5) { x.status = 'pending'; x.attempts = 0; delete x.next_try; log('re-opening blocked auto chunk ' + key(c)); } }
     const L = PLAN.map(c => [c, st.chunks[key(c)]]), left = L.filter(([, x]) => x.status === 'pending'), done = L.filter(([, x]) => x.status === 'done').length;
     log(`progress: ${done}/${PLAN.length} done, ${left.length} pending, ${L.filter(([, x]) => x.status === 'blocked').length} blocked`);
-    if (!left.length && !L.some(([, x]) => x.status === 'blocked')) {
-      const sig = planSig(), g = st.sign || {};
+    if (!left.length && !L.some(([c, x]) => x.status === 'blocked' && !GENK.has(key(c)))) {
+      const sig = planSig(st), g = st.sign || {};
       if (g.signed === sig) { log('ALL DONE and signed (' + sig + ')'); process.exit(0); }
       if (DRY) { log('dry run: all chunks done, next = hub-sign'); process.exit(0); }
       if (g.sig === sig && g.status === 'blocked') { log('hub-sign BLOCKED after ' + g.attempts + ' attempts: ' + g.last); process.exit(1); }
@@ -75,7 +91,7 @@ async function runSign() {
       else { const back = Math.min(3600, +(process.env.BACKOFF_S || 120) * 2 ** a); st.sign = { sig, attempts: a + 1, last: r.why, run: r.run, next_try: new Date(Date.now() + back * 1e3).toISOString(), status: a + 1 >= MAXTRY ? 'blocked' : 'retry' }; log(`hub-sign failed (${r.why}); retry after ${back}s`); }
       sha = save(st, sha, 'sign: ' + (r.ok ? 'done' : 'failed')); continue;
     }
-    if (!left.length) { log(L.some(([, x]) => x.status === 'blocked') ? 'finished with BLOCKED chunks (need a person)' : 'ALL DONE'); process.exit(L.some(([, x]) => x.status === 'blocked') ? 1 : 0); }
+    if (!left.length) { log('finished with BLOCKED chunks (need a person)'); process.exit(1); }
     if (DRY) { log('dry run: next = ' + key(left[0][0])); process.exit(0); }
     if (Date.now() - T0 > BUDGET) { log('time budget reached: re-dispatching myself'); gh(['workflow', 'run', SELF, '--ref', 'main']); process.exit(0); }
     const ready = left.filter(([, x]) => !x.next_try || Date.parse(x.next_try) <= Date.now());
@@ -84,7 +100,7 @@ async function runSign() {
     const [c, x] = ready[0]; log(`dispatch ${key(c)} (attempt ${x.attempts + 1})`);
     const r = await runChunk(c); x.attempts++; x.last_run = r.run; x.last_result = r.why;
     if (r.ok) { x.status = 'done'; x.done_at = new Date().toISOString(); delete x.next_try; }
-    else { const back = Math.min(3600, +(process.env.BACKOFF_S || 120) * 2 ** (x.attempts - 1)); x.next_try = new Date(Date.now() + back * 1e3).toISOString(); if (x.attempts >= MAXTRY) x.status = 'blocked'; log(`chunk failed (${r.why}); retry after ${back}s`); }
+    else { const back = Math.min(3600, +(process.env.BACKOFF_S || 120) * 2 ** (x.attempts - 1)); x.next_try = new Date(Date.now() + back * 1e3).toISOString(); if (x.attempts >= MAXTRY) { x.status = 'blocked'; x.blocked_at = new Date().toISOString(); } log(`chunk failed (${r.why}); retry after ${back}s`); }
     sha = save(st, sha, `${key(c)}: ${x.status}`);
   }
 })().catch(e => { console.error('orchestrator error:', String(e.message || e).slice(0, 400)); process.exit(1); });
