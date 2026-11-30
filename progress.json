@@ -381,7 +381,10 @@
   },
   "EURJPY|2026-05-01|2026-07-31": {
    "status": "pending",
-   "attempts": 0
+   "attempts": 1,
+   "last_run": 46484887296,
+   "last_result": "failure",
+   "next_try": "2026-11-30T18:42:01.821Z"
   },
   "EURJPY|2026-08-01|2026-10-31": {
    "status": "pending",
@@ -468,5 +471,5 @@
    "attempts": 0
   }
  },
- "updated": "2026-11-30T18:29:34.947Z"
+ "updated": "2026-11-30T18:40:01.821Z"
 }
