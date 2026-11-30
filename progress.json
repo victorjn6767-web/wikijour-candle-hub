@@ -338,11 +338,11 @@
    "done_at": "2026-11-30T17:04:08.537Z"
   },
   "NZDUSD|2025-11-01|2026-01-31": {
-   "status": "pending",
-   "attempts": 1,
-   "last_run": 46469093125,
-   "last_result": "failure",
-   "next_try": "2026-11-30T17:12:31.057Z"
+   "status": "done",
+   "attempts": 2,
+   "last_run": 46471743213,
+   "last_result": "success",
+   "done_at": "2026-11-30T17:19:13.551Z"
   },
   "NZDUSD|2026-02-01|2026-04-30": {
    "status": "pending",
@@ -456,5 +456,5 @@
    "attempts": 0
   }
  },
- "updated": "2026-11-30T17:17:56.763Z"
+ "updated": "2026-11-30T17:19:13.551Z"
 }
