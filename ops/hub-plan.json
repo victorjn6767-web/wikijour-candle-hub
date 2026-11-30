@@ -1,0 +1,537 @@
+{
+ "note": "19 symbols x 4 quarterly chunks, 2025-11..2026-10 (metadata only, no market data)",
+ "chunks": [
+  {
+   "sym": "AUDCAD",
+   "dkid": "AUDCAD",
+   "from": "2025-11-01",
+   "to": "2026-01-31",
+   "digits": 5
+  },
+  {
+   "sym": "AUDCAD",
+   "dkid": "AUDCAD",
+   "from": "2026-02-01",
+   "to": "2026-04-30",
+   "digits": 5
+  },
+  {
+   "sym": "AUDCAD",
+   "dkid": "AUDCAD",
+   "from": "2026-05-01",
+   "to": "2026-07-31",
+   "digits": 5
+  },
+  {
+   "sym": "AUDCAD",
+   "dkid": "AUDCAD",
+   "from": "2026-08-01",
+   "to": "2026-10-31",
+   "digits": 5
+  },
+  {
+   "sym": "AUDUSD",
+   "dkid": "AUDUSD",
+   "from": "2025-11-01",
+   "to": "2026-01-31",
+   "digits": 5
+  },
+  {
+   "sym": "AUDUSD",
+   "dkid": "AUDUSD",
+   "from": "2026-02-01",
+   "to": "2026-04-30",
+   "digits": 5
+  },
+  {
+   "sym": "AUDUSD",
+   "dkid": "AUDUSD",
+   "from": "2026-05-01",
+   "to": "2026-07-31",
+   "digits": 5
+  },
+  {
+   "sym": "AUDUSD",
+   "dkid": "AUDUSD",
+   "from": "2026-08-01",
+   "to": "2026-10-31",
+   "digits": 5
+  },
+  {
+   "sym": "US30",
+   "dkid": "USA30IDXUSD",
+   "from": "2025-11-01",
+   "to": "2026-01-31",
+   "digits": 3
+  },
+  {
+   "sym": "US30",
+   "dkid": "USA30IDXUSD",
+   "from": "2026-02-01",
+   "to": "2026-04-30",
+   "digits": 3
+  },
+  {
+   "sym": "US30",
+   "dkid": "USA30IDXUSD",
+   "from": "2026-05-01",
+   "to": "2026-07-31",
+   "digits": 3
+  },
+  {
+   "sym": "US30",
+   "dkid": "USA30IDXUSD",
+   "from": "2026-08-01",
+   "to": "2026-10-31",
+   "digits": 3
+  },
+  {
+   "sym": "NDX100",
+   "dkid": "USATECHIDXUSD",
+   "from": "2025-11-01",
+   "to": "2026-01-31",
+   "digits": 3
+  },
+  {
+   "sym": "NDX100",
+   "dkid": "USATECHIDXUSD",
+   "from": "2026-02-01",
+   "to": "2026-04-30",
+   "digits": 3
+  },
+  {
+   "sym": "NDX100",
+   "dkid": "USATECHIDXUSD",
+   "from": "2026-05-01",
+   "to": "2026-07-31",
+   "digits": 3
+  },
+  {
+   "sym": "NDX100",
+   "dkid": "USATECHIDXUSD",
+   "from": "2026-08-01",
+   "to": "2026-10-31",
+   "digits": 3
+  },
+  {
+   "sym": "SPX500",
+   "dkid": "USA500IDXUSD",
+   "from": "2025-11-01",
+   "to": "2026-01-31",
+   "digits": 3
+  },
+  {
+   "sym": "SPX500",
+   "dkid": "USA500IDXUSD",
+   "from": "2026-02-01",
+   "to": "2026-04-30",
+   "digits": 3
+  },
+  {
+   "sym": "SPX500",
+   "dkid": "USA500IDXUSD",
+   "from": "2026-05-01",
+   "to": "2026-07-31",
+   "digits": 3
+  },
+  {
+   "sym": "SPX500",
+   "dkid": "USA500IDXUSD",
+   "from": "2026-08-01",
+   "to": "2026-10-31",
+   "digits": 3
+  },
+  {
+   "sym": "EURUSD",
+   "dkid": "EURUSD",
+   "from": "2025-11-01",
+   "to": "2026-01-31",
+   "digits": 5
+  },
+  {
+   "sym": "EURUSD",
+   "dkid": "EURUSD",
+   "from": "2026-02-01",
+   "to": "2026-04-30",
+   "digits": 5
+  },
+  {
+   "sym": "EURUSD",
+   "dkid": "EURUSD",
+   "from": "2026-05-01",
+   "to": "2026-07-31",
+   "digits": 5
+  },
+  {
+   "sym": "EURUSD",
+   "dkid": "EURUSD",
+   "from": "2026-08-01",
+   "to": "2026-10-31",
+   "digits": 5
+  },
+  {
+   "sym": "GBPUSD",
+   "dkid": "GBPUSD",
+   "from": "2025-11-01",
+   "to": "2026-01-31",
+   "digits": 5
+  },
+  {
+   "sym": "GBPUSD",
+   "dkid": "GBPUSD",
+   "from": "2026-02-01",
+   "to": "2026-04-30",
+   "digits": 5
+  },
+  {
+   "sym": "GBPUSD",
+   "dkid": "GBPUSD",
+   "from": "2026-05-01",
+   "to": "2026-07-31",
+   "digits": 5
+  },
+  {
+   "sym": "GBPUSD",
+   "dkid": "GBPUSD",
+   "from": "2026-08-01",
+   "to": "2026-10-31",
+   "digits": 5
+  },
+  {
+   "sym": "GBPJPY",
+   "dkid": "GBPJPY",
+   "from": "2025-11-01",
+   "to": "2026-01-31",
+   "digits": 3
+  },
+  {
+   "sym": "GBPJPY",
+   "dkid": "GBPJPY",
+   "from": "2026-02-01",
+   "to": "2026-04-30",
+   "digits": 3
+  },
+  {
+   "sym": "GBPJPY",
+   "dkid": "GBPJPY",
+   "from": "2026-05-01",
+   "to": "2026-07-31",
+   "digits": 3
+  },
+  {
+   "sym": "GBPJPY",
+   "dkid": "GBPJPY",
+   "from": "2026-08-01",
+   "to": "2026-10-31",
+   "digits": 3
+  },
+  {
+   "sym": "GBPCAD",
+   "dkid": "GBPCAD",
+   "from": "2025-11-01",
+   "to": "2026-01-31",
+   "digits": 5
+  },
+  {
+   "sym": "GBPCAD",
+   "dkid": "GBPCAD",
+   "from": "2026-02-01",
+   "to": "2026-04-30",
+   "digits": 5
+  },
+  {
+   "sym": "GBPCAD",
+   "dkid": "GBPCAD",
+   "from": "2026-05-01",
+   "to": "2026-07-31",
+   "digits": 5
+  },
+  {
+   "sym": "GBPCAD",
+   "dkid": "GBPCAD",
+   "from": "2026-08-01",
+   "to": "2026-10-31",
+   "digits": 5
+  },
+  {
+   "sym": "USDJPY",
+   "dkid": "USDJPY",
+   "from": "2025-11-01",
+   "to": "2026-01-31",
+   "digits": 3
+  },
+  {
+   "sym": "USDJPY",
+   "dkid": "USDJPY",
+   "from": "2026-02-01",
+   "to": "2026-04-30",
+   "digits": 3
+  },
+  {
+   "sym": "USDJPY",
+   "dkid": "USDJPY",
+   "from": "2026-05-01",
+   "to": "2026-07-31",
+   "digits": 3
+  },
+  {
+   "sym": "USDJPY",
+   "dkid": "USDJPY",
+   "from": "2026-08-01",
+   "to": "2026-10-31",
+   "digits": 3
+  },
+  {
+   "sym": "USDCHF",
+   "dkid": "USDCHF",
+   "from": "2025-11-01",
+   "to": "2026-01-31",
+   "digits": 5
+  },
+  {
+   "sym": "USDCHF",
+   "dkid": "USDCHF",
+   "from": "2026-02-01",
+   "to": "2026-04-30",
+   "digits": 5
+  },
+  {
+   "sym": "USDCHF",
+   "dkid": "USDCHF",
+   "from": "2026-05-01",
+   "to": "2026-07-31",
+   "digits": 5
+  },
+  {
+   "sym": "USDCHF",
+   "dkid": "USDCHF",
+   "from": "2026-08-01",
+   "to": "2026-10-31",
+   "digits": 5
+  },
+  {
+   "sym": "USDCAD",
+   "dkid": "USDCAD",
+   "from": "2025-11-01",
+   "to": "2026-01-31",
+   "digits": 5
+  },
+  {
+   "sym": "USDCAD",
+   "dkid": "USDCAD",
+   "from": "2026-02-01",
+   "to": "2026-04-30",
+   "digits": 5
+  },
+  {
+   "sym": "USDCAD",
+   "dkid": "USDCAD",
+   "from": "2026-05-01",
+   "to": "2026-07-31",
+   "digits": 5
+  },
+  {
+   "sym": "USDCAD",
+   "dkid": "USDCAD",
+   "from": "2026-08-01",
+   "to": "2026-10-31",
+   "digits": 5
+  },
+  {
+   "sym": "NZDUSD",
+   "dkid": "NZDUSD",
+   "from": "2025-11-01",
+   "to": "2026-01-31",
+   "digits": 5
+  },
+  {
+   "sym": "NZDUSD",
+   "dkid": "NZDUSD",
+   "from": "2026-02-01",
+   "to": "2026-04-30",
+   "digits": 5
+  },
+  {
+   "sym": "NZDUSD",
+   "dkid": "NZDUSD",
+   "from": "2026-05-01",
+   "to": "2026-07-31",
+   "digits": 5
+  },
+  {
+   "sym": "NZDUSD",
+   "dkid": "NZDUSD",
+   "from": "2026-08-01",
+   "to": "2026-10-31",
+   "digits": 5
+  },
+  {
+   "sym": "EURJPY",
+   "dkid": "EURJPY",
+   "from": "2025-11-01",
+   "to": "2026-01-31",
+   "digits": 3
+  },
+  {
+   "sym": "EURJPY",
+   "dkid": "EURJPY",
+   "from": "2026-02-01",
+   "to": "2026-04-30",
+   "digits": 3
+  },
+  {
+   "sym": "EURJPY",
+   "dkid": "EURJPY",
+   "from": "2026-05-01",
+   "to": "2026-07-31",
+   "digits": 3
+  },
+  {
+   "sym": "EURJPY",
+   "dkid": "EURJPY",
+   "from": "2026-08-01",
+   "to": "2026-10-31",
+   "digits": 3
+  },
+  {
+   "sym": "CADJPY",
+   "dkid": "CADJPY",
+   "from": "2025-11-01",
+   "to": "2026-01-31",
+   "digits": 3
+  },
+  {
+   "sym": "CADJPY",
+   "dkid": "CADJPY",
+   "from": "2026-02-01",
+   "to": "2026-04-30",
+   "digits": 3
+  },
+  {
+   "sym": "CADJPY",
+   "dkid": "CADJPY",
+   "from": "2026-05-01",
+   "to": "2026-07-31",
+   "digits": 3
+  },
+  {
+   "sym": "CADJPY",
+   "dkid": "CADJPY",
+   "from": "2026-08-01",
+   "to": "2026-10-31",
+   "digits": 3
+  },
+  {
+   "sym": "UKOUSD",
+   "dkid": "BRENTCMDUSD",
+   "from": "2025-11-01",
+   "to": "2026-01-31",
+   "digits": 3
+  },
+  {
+   "sym": "UKOUSD",
+   "dkid": "BRENTCMDUSD",
+   "from": "2026-02-01",
+   "to": "2026-04-30",
+   "digits": 3
+  },
+  {
+   "sym": "UKOUSD",
+   "dkid": "BRENTCMDUSD",
+   "from": "2026-05-01",
+   "to": "2026-07-31",
+   "digits": 3
+  },
+  {
+   "sym": "UKOUSD",
+   "dkid": "BRENTCMDUSD",
+   "from": "2026-08-01",
+   "to": "2026-10-31",
+   "digits": 3
+  },
+  {
+   "sym": "USOUSD",
+   "dkid": "LIGHTCMDUSD",
+   "from": "2025-11-01",
+   "to": "2026-01-31",
+   "digits": 3
+  },
+  {
+   "sym": "USOUSD",
+   "dkid": "LIGHTCMDUSD",
+   "from": "2026-02-01",
+   "to": "2026-04-30",
+   "digits": 3
+  },
+  {
+   "sym": "USOUSD",
+   "dkid": "LIGHTCMDUSD",
+   "from": "2026-05-01",
+   "to": "2026-07-31",
+   "digits": 3
+  },
+  {
+   "sym": "USOUSD",
+   "dkid": "LIGHTCMDUSD",
+   "from": "2026-08-01",
+   "to": "2026-10-31",
+   "digits": 3
+  },
+  {
+   "sym": "XAGUSD",
+   "dkid": "XAGUSD",
+   "from": "2025-11-01",
+   "to": "2026-01-31",
+   "digits": 3
+  },
+  {
+   "sym": "XAGUSD",
+   "dkid": "XAGUSD",
+   "from": "2026-02-01",
+   "to": "2026-04-30",
+   "digits": 3
+  },
+  {
+   "sym": "XAGUSD",
+   "dkid": "XAGUSD",
+   "from": "2026-05-01",
+   "to": "2026-07-31",
+   "digits": 3
+  },
+  {
+   "sym": "XAGUSD",
+   "dkid": "XAGUSD",
+   "from": "2026-08-01",
+   "to": "2026-10-31",
+   "digits": 3
+  },
+  {
+   "sym": "CHFJPY",
+   "dkid": "CHFJPY",
+   "from": "2025-11-01",
+   "to": "2026-01-31",
+   "digits": 3
+  },
+  {
+   "sym": "CHFJPY",
+   "dkid": "CHFJPY",
+   "from": "2026-02-01",
+   "to": "2026-04-30",
+   "digits": 3
+  },
+  {
+   "sym": "CHFJPY",
+   "dkid": "CHFJPY",
+   "from": "2026-05-01",
+   "to": "2026-07-31",
+   "digits": 3
+  },
+  {
+   "sym": "CHFJPY",
+   "dkid": "CHFJPY",
+   "from": "2026-08-01",
+   "to": "2026-10-31",
+   "digits": 3
+  }
+ ]
+}

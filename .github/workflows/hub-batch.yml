@@ -1,0 +1,35 @@
+name: hub-batch
+# Orchestrator for the multi-symbol upload. Runs on GitHub (no dependence on any person, browser or chat session).
+# It only dispatches the existing `hub-upload` workflow chunk by chunk, records progress in branch `hub-state` (metadata only),
+# retries failures with backoff, and re-dispatches itself before the 6h job limit. A cron trigger restarts it if it ever stops.
+# Holds no secrets and does not use the hub-prod / hub-sign environments.
+on:
+  workflow_dispatch:
+    inputs:
+      dry: { description: 'true = only report the next step, dispatch nothing', default: 'false' }
+      seed_done: { description: 'First run only: chunks already done, one per line as "SYM FROM TO"', default: '', type: string }
+  schedule:
+    - cron: '*/30 * * * *'
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: hub-batch
+  cancel-in-progress: false
+jobs:
+  batch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version: 22 }
+      - name: guard (code only)
+        run: node scripts/guard.js
+      - name: orchestrate
+        run: node scripts/hub-batch.js
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY: ${{ inputs.dry }}
+          SEED_DONE: ${{ inputs.seed_done }}
