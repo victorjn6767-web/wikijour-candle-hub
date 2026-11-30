@@ -43,12 +43,38 @@ async function runChunk(c) {
   if (!id) return { ok: false, run: null, why: 'run not found after dispatch' };
   for (;;) { const r = JSON.parse(gh(['run', 'view', String(id), '--json', 'status,conclusion'])); if (r.status === 'completed') return { ok: r.conclusion === 'success', run: id, why: r.conclusion, ms: Date.now() - t }; if (Date.now() - t > 55 * 60e3) return { ok: false, run: id, why: 'timeout waiting' }; await sleep(30e3); }
 }
+const SIGN = process.env.SIGN_WORKFLOW || 'hub-sign.yml', crypto = require('crypto');
+const planSig = st => crypto.createHash('sha256').update(PLAN.map(key).sort().join('\n')).digest('hex').slice(0, 16);
+// Final stage: after every chunk is done, sign exactly once per plan version. hub-sign itself refuses incomplete data (finalize) and re-verifies every
+// month file the way the app does before it reports success; a failed or half-finished sign never publishes, and is retried with backoff.
+async function runSign() {
+  const sk = (id, status, conclusion) => ({ id, status, conclusion }), t = Date.now();
+  const list = () => JSON.parse(gh(['run', 'list', '--workflow', SIGN, '-L', '10', '--json', 'databaseId,status,conclusion,event']) || '[]');
+  const before = new Set(list().map(r => r.databaseId));
+  gh(['workflow', 'run', SIGN, '--ref', UPREF]);
+  let id = null; for (let i = 0; i < 24 && !id; i++) { await sleep(10e3); const n = list().filter(r => !before.has(r.databaseId) && r.event === 'workflow_dispatch'); if (n.length) id = n[0].databaseId; }
+  if (!id) return { ok: false, why: 'sign run not found after dispatch' };
+  for (;;) { const r = JSON.parse(gh(['run', 'view', String(id), '--json', 'status,conclusion'])); if (r.status === 'completed') return { ok: r.conclusion === 'success', run: id, why: r.conclusion }; if (Date.now() - t > 30 * 60e3) return { ok: false, run: id, why: 'timeout (status ' + r.status + ')' }; await sleep(30e3); }
+}
 (async () => {
   ensureBranch(); let cur = loadState(), st, sha;
   if (!cur) { st = init(); if (!DRY) sha = save(st, null, 'init progress'); log(`state initialised: ${Object.values(st.chunks).filter(x => x.status === 'done').length} seeded done of ${PLAN.length}`); } else { st = cur.s; sha = cur.sha; for (const c of PLAN) st.chunks[key(c)] = st.chunks[key(c)] || { status: 'pending', attempts: 0 }; }
   for (;;) {
     const L = PLAN.map(c => [c, st.chunks[key(c)]]), left = L.filter(([, x]) => x.status === 'pending'), done = L.filter(([, x]) => x.status === 'done').length;
     log(`progress: ${done}/${PLAN.length} done, ${left.length} pending, ${L.filter(([, x]) => x.status === 'blocked').length} blocked`);
+    if (!left.length && !L.some(([, x]) => x.status === 'blocked')) {
+      const sig = planSig(), g = st.sign || {};
+      if (g.signed === sig) { log('ALL DONE and signed (' + sig + ')'); process.exit(0); }
+      if (DRY) { log('dry run: all chunks done, next = hub-sign'); process.exit(0); }
+      if (g.sig === sig && g.status === 'blocked') { log('hub-sign BLOCKED after ' + g.attempts + ' attempts: ' + g.last); process.exit(1); }
+      if (g.sig === sig && g.next_try && Date.parse(g.next_try) > Date.now()) { await sleep(Math.min(Date.parse(g.next_try) - Date.now(), 300e3)); continue; }
+      if (await waitIdle() === 'budget') { gh(['workflow', 'run', SELF, '--ref', 'main']); process.exit(0); }
+      const a = g.sig === sig ? g.attempts : 0; log(`all ${PLAN.length} chunks done: dispatching hub-sign (attempt ${a + 1})`);
+      const r = await runSign();
+      if (r.ok) { st.sign = { sig, signed: sig, run: r.run, at: new Date().toISOString(), attempts: a + 1 }; log('hub-sign succeeded, manifest published'); }
+      else { const back = Math.min(3600, +(process.env.BACKOFF_S || 120) * 2 ** a); st.sign = { sig, attempts: a + 1, last: r.why, run: r.run, next_try: new Date(Date.now() + back * 1e3).toISOString(), status: a + 1 >= MAXTRY ? 'blocked' : 'retry' }; log(`hub-sign failed (${r.why}); retry after ${back}s`); }
+      sha = save(st, sha, 'sign: ' + (r.ok ? 'done' : 'failed')); continue;
+    }
     if (!left.length) { log(L.some(([, x]) => x.status === 'blocked') ? 'finished with BLOCKED chunks (need a person)' : 'ALL DONE'); process.exit(L.some(([, x]) => x.status === 'blocked') ? 1 : 0); }
     if (DRY) { log('dry run: next = ' + key(left[0][0])); process.exit(0); }
     if (Date.now() - T0 > BUDGET) { log('time budget reached: re-dispatching myself'); gh(['workflow', 'run', SELF, '--ref', 'main']); process.exit(0); }
