@@ -1,0 +1,310 @@
+{
+ "version": 1,
+ "chunks": {
+  "AUDCAD|2025-11-01|2026-01-31": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "AUDCAD|2026-02-01|2026-04-30": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "AUDCAD|2026-05-01|2026-07-31": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "AUDCAD|2026-08-01|2026-10-31": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "AUDUSD|2025-11-01|2026-01-31": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "AUDUSD|2026-02-01|2026-04-30": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "AUDUSD|2026-05-01|2026-07-31": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "AUDUSD|2026-08-01|2026-10-31": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "US30|2025-11-01|2026-01-31": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "US30|2026-02-01|2026-04-30": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "US30|2026-05-01|2026-07-31": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "US30|2026-08-01|2026-10-31": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "NDX100|2025-11-01|2026-01-31": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "NDX100|2026-02-01|2026-04-30": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "NDX100|2026-05-01|2026-07-31": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "NDX100|2026-08-01|2026-10-31": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "SPX500|2025-11-01|2026-01-31": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "SPX500|2026-02-01|2026-04-30": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "SPX500|2026-05-01|2026-07-31": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "SPX500|2026-08-01|2026-10-31": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "EURUSD|2025-11-01|2026-01-31": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "EURUSD|2026-02-01|2026-04-30": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "EURUSD|2026-05-01|2026-07-31": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "EURUSD|2026-08-01|2026-10-31": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "GBPUSD|2025-11-01|2026-01-31": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "GBPUSD|2026-02-01|2026-04-30": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "GBPUSD|2026-05-01|2026-07-31": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "GBPUSD|2026-08-01|2026-10-31": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "GBPJPY|2025-11-01|2026-01-31": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "GBPJPY|2026-02-01|2026-04-30": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "GBPJPY|2026-05-01|2026-07-31": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "GBPJPY|2026-08-01|2026-10-31": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "GBPCAD|2025-11-01|2026-01-31": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "GBPCAD|2026-02-01|2026-04-30": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "GBPCAD|2026-05-01|2026-07-31": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "GBPCAD|2026-08-01|2026-10-31": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "USDJPY|2025-11-01|2026-01-31": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "USDJPY|2026-02-01|2026-04-30": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "USDJPY|2026-05-01|2026-07-31": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "USDJPY|2026-08-01|2026-10-31": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "USDCHF|2025-11-01|2026-01-31": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "USDCHF|2026-02-01|2026-04-30": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "USDCHF|2026-05-01|2026-07-31": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "USDCHF|2026-08-01|2026-10-31": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "USDCAD|2025-11-01|2026-01-31": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "USDCAD|2026-02-01|2026-04-30": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "USDCAD|2026-05-01|2026-07-31": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "USDCAD|2026-08-01|2026-10-31": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "NZDUSD|2025-11-01|2026-01-31": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "NZDUSD|2026-02-01|2026-04-30": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "NZDUSD|2026-05-01|2026-07-31": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "NZDUSD|2026-08-01|2026-10-31": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "EURJPY|2025-11-01|2026-01-31": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "EURJPY|2026-02-01|2026-04-30": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "EURJPY|2026-05-01|2026-07-31": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "EURJPY|2026-08-01|2026-10-31": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "CADJPY|2025-11-01|2026-01-31": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "CADJPY|2026-02-01|2026-04-30": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "CADJPY|2026-05-01|2026-07-31": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "CADJPY|2026-08-01|2026-10-31": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "UKOUSD|2025-11-01|2026-01-31": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "UKOUSD|2026-02-01|2026-04-30": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "UKOUSD|2026-05-01|2026-07-31": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "UKOUSD|2026-08-01|2026-10-31": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "USOUSD|2025-11-01|2026-01-31": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "USOUSD|2026-02-01|2026-04-30": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "USOUSD|2026-05-01|2026-07-31": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "USOUSD|2026-08-01|2026-10-31": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "XAGUSD|2025-11-01|2026-01-31": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "XAGUSD|2026-02-01|2026-04-30": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "XAGUSD|2026-05-01|2026-07-31": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "XAGUSD|2026-08-01|2026-10-31": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "CHFJPY|2025-11-01|2026-01-31": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "CHFJPY|2026-02-01|2026-04-30": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "CHFJPY|2026-05-01|2026-07-31": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "CHFJPY|2026-08-01|2026-10-31": {
+   "status": "pending",
+   "attempts": 0
+  }
+ },
+ "updated": "2026-11-30T07:37:14.418Z"
+}
