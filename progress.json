@@ -521,12 +521,15 @@
   },
   "CHFJPY|2026-05-01|2026-07-31": {
    "status": "pending",
-   "attempts": 0
+   "attempts": 1,
+   "last_run": 46546550142,
+   "last_result": "failure",
+   "next_try": "2026-12-01T00:46:03.012Z"
   },
   "CHFJPY|2026-08-01|2026-10-31": {
    "status": "pending",
    "attempts": 0
   }
  },
- "updated": "2026-12-01T00:36:10.791Z"
+ "updated": "2026-12-01T00:44:03.013Z"
 }
