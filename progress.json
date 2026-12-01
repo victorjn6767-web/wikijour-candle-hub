@@ -513,11 +513,11 @@
    "done_at": "2026-12-01T00:36:10.791Z"
   },
   "CHFJPY|2026-02-01|2026-04-30": {
-   "status": "pending",
-   "attempts": 2,
-   "last_run": 46547616765,
-   "last_result": "failure",
-   "next_try": "2026-12-01T00:56:25.028Z"
+   "status": "done",
+   "attempts": 3,
+   "last_run": 46550073940,
+   "last_result": "success",
+   "done_at": "2026-12-01T01:04:21.876Z"
   },
   "CHFJPY|2026-05-01|2026-07-31": {
    "status": "done",
@@ -534,5 +534,5 @@
    "next_try": "2026-12-01T01:04:03.470Z"
   }
  },
- "updated": "2026-12-01T01:02:03.470Z"
+ "updated": "2026-12-01T01:04:21.876Z"
 }
