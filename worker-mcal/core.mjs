@@ -167,7 +167,7 @@ export function mergeInto(state, source, events, nowIso, complete) {
   return { state: st, changed };
 }
 // Per-symbol resolution: official events supersede rule estimates of the same date for the symbols they cover;
-// two official events with different timing for the same symbol/date become `conflict`.
+// two official events with different timing for the same symbol/date become conflict.
 export function resolve(state) {
   const live = Object.values(state.events).filter(e => !e.withdrawn);
   const symsOf = e => { const s = e.scope || {}; if (s.syms) return s.syms; if (s.cls) return s.cls.flatMap(symsOfCls); if (s.auth) return symsOfAuth(s.auth); return []; };
