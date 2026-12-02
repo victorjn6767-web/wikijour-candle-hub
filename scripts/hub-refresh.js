@@ -5,7 +5,7 @@
 const fs = require('fs'), path = require('path');
 const { decode } = require('../src/wjm1'), { monthPath } = require('../src/hub/manifest'), { fetchDay } = require('../src/dukascopy'), { provisionalDays } = require('../src/dukascopy-ticks'), { Publisher } = require('../src/hub/publish'), { storeFor, fail } = require('../src/hub/env');
 const NOW = process.env.DK_NOW ? Date.parse(process.env.DK_NOW) / 1e3 : Date.now() / 1e3, TODAY = new Date(NOW * 1e3).toISOString().slice(0, 10), PROV = process.env.HUB_PROVISIONAL !== '0';
-const BUDGET = +(process.env.BUDGET_SEC || 1500) * 1000, t0 = Date.now(), ONLY = process.env.ONLY_SYMS ? process.env.ONLY_SYMS.split(',') : null;
+const BUDGET = +(process.env.BUDGET_SEC || 1500) * 1000, PER = +(process.env.PER_SYMBOL_SEC || 70) * 1000, t0 = Date.now(), ONLY = process.env.ONLY_SYMS ? process.env.ONLY_SYMS.split(',') : null;
 const WAIT = process.env.DK_WAIT_MS === undefined ? {} : { directWaitMs: +process.env.DK_WAIT_MS, proxyWaitMs: +process.env.DK_WAIT_MS };
 WAIT.directTries = process.env.DK_DIRECT_TRIES !== undefined ? +process.env.DK_DIRECT_TRIES : 2;
 const SYMS = JSON.parse(fs.readFileSync(process.env.SYMBOLS_FILE || path.join(__dirname, '..', 'ops', 'symbols.json'), 'utf8')).symbols.filter(x => !ONLY || ONLY.includes(x.sym));
@@ -17,16 +17,16 @@ const datesOf = month => { const [y, m] = month.split('-').map(Number), n = new 
   loaded.sort((a, b) => (a[1].state.rf || 0) - (b[1].state.rf || 0));            // least recently refreshed first: a run that runs out of time continues with the rest next time
   for (const [x, pub] of loaded) {
     if (Date.now() - t0 > BUDGET) { console.log('budget used up; remaining symbols next run'); break; }
-    const stat = {}; pub.state.rf = Date.now(); pub.state.final = pub.state.final || {};
+    const stat = {}, tsym = Date.now(), dl = () => Math.min(t0 + BUDGET, tsym + PER); pub.state.rf = Date.now(); pub.state.final = pub.state.final || {};
     const months = [pv, cur].filter(mo => !pub.state.final[mo]); let ref = 0;
-    const getDay = async d => { if (Date.now() > t0 + BUDGET) return { kind: 'fail' }; const [y, m, dd] = d.split('-').map(Number); const r = await fetchDay(x.dkid, y, m, dd, stat, WAIT); return r.kind === 'ok' ? r : { kind: 'fail' }; };   // 404 = not published yet, never a closed day
+    const getDay = async d => { if (Date.now() > dl()) return { kind: 'fail' }; const [y, m, dd] = d.split('-').map(Number); const r = await fetchDay(x.dkid, y, m, dd, stat, WAIT); return r.kind === 'ok' ? r : { kind: 'fail' }; };   // 404 = not published yet, never a closed day
     for (const mo of months) {
       const dates = datesOf(mo); if (!dates.length) continue;
       const s = await pub.syncDays(dates, getDay);
       const pend = dates.filter(d => !(pub.state.days[d] && pub.state.days[d].kind === 'ok'));
       let prev = new Map();                                              // provisional minutes already published for this month (never lose them to a flaky tick download)
       try { const c = await pub.candidate(), e = c.symbols[x.sym] && c.symbols[x.sym].months[mo]; if (e) { const f = await store.get('hub', monthPath(x.sym, mo, e.v), 8 << 20); if (f) { const d = decode(f); let i = 0; for (const [code, len] of d.runs) { for (let j = 0; j < len; j++, i++) if (code === 1) { const r = d.rows[i], dt = new Date(r.t * 1e3).toISOString().slice(0, 10); if (pend.includes(dt)) (prev.get(dt) || prev.set(dt, []).get(dt)).push(r); } } } } } catch (e) { prev = new Map(); }
-      const prov = PROV && pend.length ? await provisionalDays(x.dkid, pend, NOW, { prev, deadline: t0 + BUDGET }) : null;
+      const prov = PROV && pend.length ? await provisionalDays(x.dkid, pend, NOW, { prev, deadline: dl() }) : null;
       const b = await pub.buildPartial(mo, prov && prov.days, ref); if (b.lastOfficialClose) ref = b.lastOfficialClose;
       rep.symbols += mo === cur ? 1 : 0; rep.rejected += b.rejected.length;
       if (!b.rows) { console.log(`${x.sym} ${mo}: no rows yet`); continue; }

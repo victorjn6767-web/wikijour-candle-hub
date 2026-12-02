@@ -20,11 +20,11 @@ function ticksToM1(raw, hourStartSec) {
   }
   return [...by.values()].sort((a, b) => a.t - b.t);
 }
-async function fetchHour(id, y, m, d, h, tries = 3, waitMs = 800) {
+async function fetchHour(id, y, m, d, h, tries = 2, waitMs = 1000) {
   let why = '';
   for (let k = 0; k < tries; k++) {
     try {
-      const r = await fetch(tickUrl(id, y, m, d, h), { headers: { 'user-agent': 'Mozilla/5.0 candle-hub' }, signal: AbortSignal.timeout(20000) });
+      const r = await fetch(tickUrl(id, y, m, d, h), { headers: { 'user-agent': 'Mozilla/5.0 candle-hub' }, signal: AbortSignal.timeout(12000) });
       if (r.status === 404) return { kind: 'none' };
       if (r.ok) { const buf = Buffer.from(await r.arrayBuffer()); if (buf.length < 13) return { kind: 'none' }; let raw; try { raw = lzmaDecode(buf); } catch (e) { if (/empty output/.test(String(e.message))) return { kind: 'none' }; throw e; } return { kind: 'ok', rows: ticksToM1(raw, Date.UTC(y, m - 1, d, h) / 1e3) }; }   // a valid file with zero ticks (closed hour) is 'no ticks', not a failure
       why = 'http' + r.status; await r.arrayBuffer().catch(() => {});
