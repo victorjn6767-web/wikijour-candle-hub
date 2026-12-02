@@ -3,7 +3,7 @@
 //   official M1 day files that exist  ->  stored + used;   days not published yet  ->  provisional M1 from Dukascopy hourly ticks (replaced by the official day on a later run).
 // Publishes immutable month versions into the CANDIDATE manifest only; the separate sign job promotes it. No signing key, no Service Role key here. Env: HUB_*, optional DK_PROXY_URL, SYMBOLS_FILE, DK_TODAY/DK_NOW (tests).
 const fs = require('fs'), path = require('path');
-const { fetchDay } = require('../src/dukascopy'), { provisionalDays } = require('../src/dukascopy-ticks'), { Publisher } = require('../src/hub/publish'), { storeFor, fail } = require('../src/hub/env');
+const { decode } = require('../src/wjm1'), { monthPath } = require('../src/hub/manifest'), { fetchDay } = require('../src/dukascopy'), { provisionalDays } = require('../src/dukascopy-ticks'), { Publisher } = require('../src/hub/publish'), { storeFor, fail } = require('../src/hub/env');
 const NOW = process.env.DK_NOW ? Date.parse(process.env.DK_NOW) / 1e3 : Date.now() / 1e3, TODAY = new Date(NOW * 1e3).toISOString().slice(0, 10), PROV = process.env.HUB_PROVISIONAL !== '0';
 const BUDGET = +(process.env.BUDGET_SEC || 1800) * 1000, t0 = Date.now(), ONLY = process.env.ONLY_SYMS ? process.env.ONLY_SYMS.split(',') : null;
 const WAIT = process.env.DK_WAIT_MS === undefined ? {} : { directWaitMs: +process.env.DK_WAIT_MS, proxyWaitMs: +process.env.DK_WAIT_MS };
@@ -24,7 +24,9 @@ const datesOf = month => { const [y, m] = month.split('-').map(Number), n = new 
       const dates = datesOf(mo); if (!dates.length) continue;
       const s = await pub.syncDays(dates, getDay);
       const pend = dates.filter(d => !(pub.state.days[d] && pub.state.days[d].kind === 'ok'));
-      const prov = PROV && pend.length ? await provisionalDays(x.dkid, pend, NOW) : null;
+      let prev = new Map();                                              // provisional minutes already published for this month (never lose them to a flaky tick download)
+      try { const c = await pub.candidate(), e = c.symbols[x.sym] && c.symbols[x.sym].months[mo]; if (e) { const f = await store.get('hub', monthPath(x.sym, mo, e.v), 8 << 20); if (f) { const d = decode(f); let i = 0; for (const [code, len] of d.runs) { for (let j = 0; j < len; j++, i++) if (code === 1) { const r = d.rows[i], dt = new Date(r.t * 1e3).toISOString().slice(0, 10); if (pend.includes(dt)) (prev.get(dt) || prev.set(dt, []).get(dt)).push(r); } } } } } catch (e) { prev = new Map(); }
+      const prov = PROV && pend.length ? await provisionalDays(x.dkid, pend, NOW, { prev }) : null;
       const b = await pub.buildPartial(mo, prov && prov.days, ref); if (b.lastOfficialClose) ref = b.lastOfficialClose;
       rep.symbols += mo === cur ? 1 : 0; rep.rejected += b.rejected.length;
       if (!b.rows) { console.log(`${x.sym} ${mo}: no rows yet`); continue; }

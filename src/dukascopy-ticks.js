@@ -34,9 +34,9 @@ async function fetchHour(id, y, m, d, h, tries = 3, waitMs = 800) {
   return { kind: 'fail', why };
 }
 // Provisional rows for the given UTC dates ('YYYY-MM-DD'). Only hours that ended at least `lagSec` ago are requested. Returns Map(date -> rows) and stats.
-async function provisionalDays(id, dates, nowSec, { lagSec = 600, conc = 3 } = {}) {
+async function provisionalDays(id, dates, nowSec, { lagSec = 600, conc = 3, prev } = {}) {   // prev: Map(date -> rows) from the previous published version: finished hours are immutable, so they are kept and not requested again
   const jobs = [], out = new Map(), st = { hours: 0, ok: 0, none: 0, fail: 0, why: {} };
-  for (const dt of dates) { const [y, m, d] = dt.split('-').map(Number); for (let h = 0; h < 24; h++) if (Date.UTC(y, m - 1, d, h + 1) / 1e3 + lagSec <= nowSec) jobs.push([dt, y, m, d, h]); out.set(dt, []); }
+  for (const dt of dates) { const [y, m, d] = dt.split('-').map(Number), pr = (prev && prev.get(dt)) || [], got = new Set(pr.map(k => Math.floor((k.t - Date.UTC(y, m - 1, d) / 1e3) / 3600))); for (let h = 0; h < 24; h++) if (!got.has(h) && Date.UTC(y, m - 1, d, h + 1) / 1e3 + lagSec <= nowSec) jobs.push([dt, y, m, d, h]); out.set(dt, pr.slice()); }
   let i = 0;
   await Promise.all(Array.from({ length: conc }, async () => {
     for (;;) {
@@ -45,7 +45,7 @@ async function provisionalDays(id, dates, nowSec, { lagSec = 600, conc = 3 } = {
       if (r.kind === 'ok') out.get(j[0]).push(...r.rows);
     }
   }));
-  for (const rows of out.values()) rows.sort((a, b) => a.t - b.t);
+  for (const [k, rows] of out) { rows.sort((a, b) => a.t - b.t); out.set(k, rows.filter((r, i) => !i || r.t > rows[i - 1].t)); }
   return { days: out, stat: st };
 }
 module.exports = { tickUrl, ticksToM1, fetchHour, provisionalDays };

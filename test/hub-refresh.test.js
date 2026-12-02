@@ -12,9 +12,10 @@ test('ticksToM1: bid OHLC per minute, volume summed, minutes without ticks produ
   assert.throws(() => ticksToM1(Buffer.alloc(21), 0), /bad tick length/);
 });
 test('refresh job: official days stay official, days without an official file become provisional, the next run replaces them, signed manifest verifies', async () => {
-  const state = { officialFrom: 4 };                                   // official day files exist only for days < officialFrom of 2026-11 (days of 2026-10 always exist)
+  const state = { officialFrom: 4, t503: false };                                   // official day files exist only for days < officialFrom of 2026-11 (days of 2026-10 always exist)
   const srv = http.createServer((req, res) => {
     const p = req.url.split('?')[0].split('/'), mo = +p[4] + 1, day = +p[5], f = p[6];
+    if (f.endsWith('_ticks.bi5') && state.t503) { res.writeHead(503); return res.end(); }
     if (f.endsWith('_ticks.bi5')) { res.writeHead(200); return res.end(lz(ticks([[1000, 3900500, 1], [30000, 3900700, 2], [61000, 3900600, 1]]))); }
     if (mo === 11 && day >= state.officialFrom) { res.writeHead(404); return res.end(); }
     res.writeHead(200); res.end(GOOD);
@@ -31,7 +32,8 @@ test('refresh job: official days stay official, days without an official file be
   const nProv = d.runs.filter(x => x[0] === 1).reduce((a, x) => a + x[1], 0), nOff = d.runs.filter(x => x[0] === 0).reduce((a, x) => a + x[1], 0);
   assert.ok(nProv > 0 && nOff === 3 * 60 && nProv + nOff === d.rows.length, JSON.stringify(d.runs));
   r = await run(S('hub-refresh.js'), env); assert.match(r.out, /unchanged v1/);   // idempotent
-  state.officialFrom = 99; r = await run(S('hub-refresh.js'), Object.assign({}, env, { DK_NOW: '2026-11-06T10:20:00Z' })); assert.strictEqual(r.code, 0, r.out);
+  state.t503 = true; r = await run(S('hub-refresh.js'), Object.assign({}, env, { DK_NOW: '2026-11-05T11:30:00Z' })); assert.match(r.out, /prov=\[04,05\]/); assert.match(r.out, /unchanged v1/);   // ticks failing (503) must not shrink the published provisional minutes
+  state.t503 = false; state.officialFrom = 99; r = await run(S('hub-refresh.js'), Object.assign({}, env, { DK_NOW: '2026-11-06T10:20:00Z' })); assert.strictEqual(r.code, 0, r.out);
   assert.match(r.out, /official=6d prov=\[\]/); assert.match(r.out, /published v2/);   // days 4,5 became official: provisional minutes replaced by the official ones
   await finalize({ store: W, privatePem: keys.privatePem }); d = await new HubReader({ read: (p, max) => R.get('hub', p, max), trusted }).month('XAUUSD', '2026-11');
   assert.strictEqual(d.runs.filter(x => x[0] === 0).reduce((a, x) => a + x[1], 0), 6 * 60);
