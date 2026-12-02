@@ -532,9 +532,92 @@
    "last_run": 46553149410,
    "last_result": "success",
    "done_at": "2026-12-01T01:27:15.554Z"
+  },
+  "AUDCAD|2026-11-01|2026-11-30": {
+   "status": "pending",
+   "attempts": 1,
+   "last_run": 46850497621,
+   "last_result": "cancelled",
+   "next_try": "2026-12-02T09:33:48.207Z"
+  },
+  "AUDUSD|2026-11-01|2026-11-30": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "CADJPY|2026-11-01|2026-11-30": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "CHFJPY|2026-11-01|2026-11-30": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "EURJPY|2026-11-01|2026-11-30": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "EURUSD|2026-11-01|2026-11-30": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "GBPCAD|2026-11-01|2026-11-30": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "GBPJPY|2026-11-01|2026-11-30": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "GBPUSD|2026-11-01|2026-11-30": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "NDX100|2026-11-01|2026-11-30": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "NZDUSD|2026-11-01|2026-11-30": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "SPX500|2026-11-01|2026-11-30": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "UKOUSD|2026-11-01|2026-11-30": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "US30|2026-11-01|2026-11-30": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "USDCAD|2026-11-01|2026-11-30": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "USDCHF|2026-11-01|2026-11-30": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "USDJPY|2026-11-01|2026-11-30": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "USOUSD|2026-11-01|2026-11-30": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "XAGUSD|2026-11-01|2026-11-30": {
+   "status": "pending",
+   "attempts": 0
+  },
+  "XAUUSD|2026-11-01|2026-11-30": {
+   "status": "pending",
+   "attempts": 0
   }
  },
- "updated": "2026-12-01T01:30:32.741Z",
+ "updated": "2026-12-02T09:31:48.207Z",
  "sign": {
   "sig": "f97bcc48b60fbb83",
   "signed": "f97bcc48b60fbb83",
