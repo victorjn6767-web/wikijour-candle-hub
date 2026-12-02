@@ -1,0 +1,19 @@
+name: hub-refresh-cron
+# Scheduler only (runs from the default branch, no environment, no secrets): every 30 minutes it dispatches hub-refresh on the ref that the hub-prod/hub-sign environments allow.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '7,37 * * * *'
+permissions:
+  actions: write
+concurrency:
+  group: hub-refresh-cron
+  cancel-in-progress: false
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: gh workflow run hub-refresh.yml -R "${{ github.repository }}" --ref stage1-hub-storage
+        env:
+          GH_TOKEN: ${{ github.token }}

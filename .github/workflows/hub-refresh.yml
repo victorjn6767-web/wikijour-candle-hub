@@ -1,10 +1,8 @@
 name: hub-refresh
-# Scheduled refresh of the current month for the 20 fixed symbols: official M1 where Dukascopy has published it, provisional M1 (from hourly ticks) where it has not,
+# Dispatched every 30 min by hub-refresh-cron (the environments only allow the stage1-hub-storage ref). Refresh of the current month for the 20 fixed symbols: official M1 where Dukascopy has published it, provisional M1 (from hourly ticks) where it has not,
 # then signs the manifest when something changed. Holds no signing key itself (the sign job does) and no Service Role key. Environment `hub-prod` as hub-upload.
 on:
   workflow_dispatch:
-  schedule:
-    - cron: '7,37 * * * *'
 permissions:
   contents: read
   actions: write
