@@ -4,8 +4,11 @@ name: hub-sign
 # HUB_WRITER_EMAIL, HUB_WRITER_PASSWORD; variables HUB_URL, HUB_HOST, HUB_ANON_KEY. The public key lives in keys/trusted.json.
 on:
   workflow_dispatch:
+    inputs:
+      chain: { description: 'true = start the next refresh after signing (backlog remains)', default: '' }
 permissions:
   contents: read
+  actions: write
 concurrency:
   group: hub-publish
   cancel-in-progress: false
@@ -28,3 +31,9 @@ jobs:
           HUB_WRITER_EMAIL: ${{ secrets.HUB_WRITER_EMAIL }}
           HUB_WRITER_PASSWORD: ${{ secrets.HUB_WRITER_PASSWORD }}
           HUB_SIGNING_KEY: ${{ secrets.HUB_SIGNING_KEY }}
+      - name: next refresh (only when the refresh reported a backlog)
+        if: inputs.chain == 'true'
+        run: sleep 30 && gh workflow run hub-refresh.yml --ref "$REF"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF: ${{ github.ref_name }}

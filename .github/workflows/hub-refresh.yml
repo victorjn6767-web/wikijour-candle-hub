@@ -36,6 +36,14 @@ jobs:
           ONLY_SYMS: ${{ inputs.only }}
       - name: sign when something changed
         if: always() && steps.r.outputs.changed == 'true'
-        run: gh workflow run hub-sign.yml --ref "${{ github.ref_name }}"
+        run: gh workflow run hub-sign.yml --ref "$REF" -f chain="$CHAIN"
         env:
           GH_TOKEN: ${{ github.token }}
+          REF: ${{ github.ref_name }}
+          CHAIN: ${{ steps.r.outputs.backlog }}
+      - name: continue immediately while a backlog remains (no sign pending)
+        if: always() && steps.r.outputs.changed != 'true' && steps.r.outputs.backlog == 'true'
+        run: sleep 60 && gh workflow run hub-refresh.yml --ref "$REF"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF: ${{ github.ref_name }}

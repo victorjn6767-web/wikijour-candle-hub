@@ -22,7 +22,7 @@ test('refresh job: official days stay official, days without an official file be
   });
   await new Promise(r => srv.listen(0, '127.0.0.1', r)); const M = await mock().start(); test.after(() => { srv.close(); M.stop(); });
   M.addUser('w@x', 'writer-pass-9f3a', 'hub_writer'); M.addUser('r@x', 'reader-pass-77c1', 'hub_reader');
-  const env = { HUB_URL: M.url, HUB_HOST: M.host, HUB_ANON_KEY: M.anon, HUB_ALLOW_LOOPBACK: '1', HUB_WRITER_EMAIL: 'w@x', HUB_WRITER_PASSWORD: 'writer-pass-9f3a', DK_BASE: `http://127.0.0.1:${srv.address().port}/datafeed`, DK_WAIT_MS: '1', DK_DIRECT_TRIES: '1', ONLY_SYMS: 'XAUUSD', DK_NOW: '2026-11-05T10:20:00Z' };
+  const env = { HUB_URL: M.url, HUB_HOST: M.host, HUB_ANON_KEY: M.anon, HUB_ALLOW_LOOPBACK: '1', NA_RETRY_MIN: '0', HUB_WRITER_EMAIL: 'w@x', HUB_WRITER_PASSWORD: 'writer-pass-9f3a', DK_BASE: `http://127.0.0.1:${srv.address().port}/datafeed`, DK_WAIT_MS: '1', DK_DIRECT_TRIES: '1', ONLY_SYMS: 'XAUUSD', DK_NOW: '2026-11-05T10:20:00Z' };
   const S = f => path.join(__dirname, '..', 'scripts', f), keys = newKeyPair(), trusted = { [keyId(keys.publicPem)]: keys.publicPem };
   const W = new Store({ url: M.url, expectedHost: M.host, anonKey: M.anon, email: 'w@x', password: 'writer-pass-9f3a' }), R = new Store({ url: M.url, expectedHost: M.host, anonKey: M.anon, email: 'r@x', password: 'reader-pass-77c1' });
   let r = await run(S('hub-refresh.js'), env); assert.strictEqual(r.code, 0, r.out);
