@@ -1,0 +1,105 @@
+{
+ "note": "The 20 fixed WikiJour symbols; used by hub-batch to generate monthly chunks",
+ "symbols": [
+  {
+   "sym": "AUDCAD",
+   "dkid": "AUDCAD",
+   "digits": 5
+  },
+  {
+   "sym": "AUDUSD",
+   "dkid": "AUDUSD",
+   "digits": 5
+  },
+  {
+   "sym": "CADJPY",
+   "dkid": "CADJPY",
+   "digits": 3
+  },
+  {
+   "sym": "CHFJPY",
+   "dkid": "CHFJPY",
+   "digits": 3
+  },
+  {
+   "sym": "EURJPY",
+   "dkid": "EURJPY",
+   "digits": 3
+  },
+  {
+   "sym": "EURUSD",
+   "dkid": "EURUSD",
+   "digits": 5
+  },
+  {
+   "sym": "GBPCAD",
+   "dkid": "GBPCAD",
+   "digits": 5
+  },
+  {
+   "sym": "GBPJPY",
+   "dkid": "GBPJPY",
+   "digits": 3
+  },
+  {
+   "sym": "GBPUSD",
+   "dkid": "GBPUSD",
+   "digits": 5
+  },
+  {
+   "sym": "NDX100",
+   "dkid": "USATECHIDXUSD",
+   "digits": 3
+  },
+  {
+   "sym": "NZDUSD",
+   "dkid": "NZDUSD",
+   "digits": 5
+  },
+  {
+   "sym": "SPX500",
+   "dkid": "USA500IDXUSD",
+   "digits": 3
+  },
+  {
+   "sym": "UKOUSD",
+   "dkid": "BRENTCMDUSD",
+   "digits": 3
+  },
+  {
+   "sym": "US30",
+   "dkid": "USA30IDXUSD",
+   "digits": 3
+  },
+  {
+   "sym": "USDCAD",
+   "dkid": "USDCAD",
+   "digits": 5
+  },
+  {
+   "sym": "USDCHF",
+   "dkid": "USDCHF",
+   "digits": 5
+  },
+  {
+   "sym": "USDJPY",
+   "dkid": "USDJPY",
+   "digits": 3
+  },
+  {
+   "sym": "USOUSD",
+   "dkid": "LIGHTCMDUSD",
+   "digits": 3
+  },
+  {
+   "sym": "XAGUSD",
+   "dkid": "XAGUSD",
+   "digits": 3
+  },
+  {
+   "sym": "XAUUSD",
+   "dkid": "XAUUSD",
+   "digits": 3
+  }
+ ]
+}
