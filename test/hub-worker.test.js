@@ -53,3 +53,17 @@ test('no secret material in the Worker source', () => {
   const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'worker', 'hub-reader.js'), 'utf8');
   assert.ok(!/eyJ[A-Za-z0-9_-]{20,}|sb_(publishable|secret)_|service[_-]?role|\.supabase\.co|\.workers\.dev/i.test(src));
 });
+
+test('open-read mode: no token needed when OPEN_READ=1; origin list narrows browsers; paths stay restricted; off by default', async () => {
+  const on = Object.assign({}, W.env, { OPEN_READ: '1' });
+  assert.strictEqual((await W.call('/manifest.json', {}, W.env)).status, 401);
+  assert.strictEqual((await W.call('/manifest.json', {}, on)).status, 200);
+  assert.strictEqual((await W.call('/fx/XAUUSD/2026-10.v1.m1.gz', {}, on)).status, 200);
+  assert.strictEqual((await W.call('/manifest.json', auth(TOK), on)).status, 200);
+  const lim = Object.assign({}, on, { OPEN_READ_ORIGINS: 'https://a.test, https://localhost' });
+  assert.strictEqual((await W.call('/manifest.json', { headers: { origin: 'https://a.test' } }, lim)).status, 200);
+  assert.strictEqual((await W.call('/manifest.json', { headers: { origin: 'https://localhost' } }, lim)).status, 200);
+  assert.strictEqual((await W.call('/manifest.json', { headers: { origin: 'https://evil.test' } }, lim)).status, 401);
+  for (const p of ['/state/XAUUSD.json', '/raw/x', '/']) assert.strictEqual((await W.call(p, {}, on)).status, 404, p);
+  assert.ok(W.M.log.every(l => l.bucket !== 'hub-raw'));
+});

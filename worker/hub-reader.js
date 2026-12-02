@@ -43,7 +43,10 @@ export default {
       if (!route) return out(env, 404, 'not found');
       const tok = (/^Bearer ([A-Za-z0-9_-]{20,200})$/.exec(req.headers.get('authorization') || '') || [])[1];
       const ok = tok && (await (async () => { const h = await sha256hex(tok); return String(env.REQ_TOKEN_HASHES || '').split(',').map(s => s.trim()).filter(Boolean).some(x => same(x, h)); })());
-      if (!ok) return out(env, 401, 'unauthorized', { 'www-authenticate': 'Bearer' });
+      // Open-read mode (server-side "automatic token"): when OPEN_READ=1 the gateway itself is the credential holder, so clients need no token.
+      // Only the signed manifest and immutable month files are reachable; OPEN_READ_ORIGINS (comma list) narrows browser callers. Origin is advisory (non-browser clients can set it).
+      const openOk = String(env.OPEN_READ || '') === '1' && (() => { const l = String(env.OPEN_READ_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean); if (!l.length) return true; const o = req.headers.get('origin'); return !o || l.includes(o); })();
+      if (!ok && !openOk) return out(env, 401, 'unauthorized', { 'www-authenticate': 'Bearer' });
       const cache = typeof caches !== 'undefined' ? caches.default : null, key = new Request(url.origin + url.pathname);   // auth is checked before the cache is consulted
       if (cache) { const hit = await cache.match(key); if (hit) return out(env, 200, req.method === 'HEAD' ? null : hit.body, { 'content-type': hit.headers.get('content-type'), 'cache-control': hit.headers.get('cache-control') }); }
       const r = await upstream(env, route.path);
