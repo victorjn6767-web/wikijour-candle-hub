@@ -7,8 +7,10 @@ const { serialize, parse, monthPath, LIM } = require('./manifest');
 const { sign, sha256 } = require('./sign');
 const EPOCH = 946684800, CAND = 'candidate/manifest.json';
 const dayName = (sym, d, sha) => `raw/${sym}/${d.slice(0, 4)}/${d.slice(5, 7)}/${d.slice(8, 10)}.${sha.slice(0, 16)}.bi5`;
+// Closed-market filler: flat candle with no volume (Dukascopy pads closed hours so every day file has 1440 rows). Never a real minute.
+const isFiller = k => k.v === 0 && k.o === k.h && k.h === k.l && k.l === k.c;
 class Publisher {
-  constructor({ store, sym, digits, shared }) { this.s = store; this.sym = sym; this.digits = digits; this.state = null; this._sh = shared || this; }   // `shared`: one holder for several symbols in the same run, so they extend ONE candidate manifest instead of overwriting each other
+  constructor({ store, sym, digits, shared, since, dropFiller }) { this.s = store; this.sym = sym; this.digits = digits; this.state = null; this.since = since || null; this.dropFiller = !!dropFiller; this._sh = shared || this; }   // `shared`: one holder for several symbols in the same run (one candidate manifest); since: first date the symbol exists (a stored 404 only counts before it)
   async load() { const b = await this.s.get('hub-raw', `state/${this.sym}.json`); this.state = b ? JSON.parse(b.toString('utf8')) : { days: {} }; return this.state; }
   async save() { await this.s.put('hub-raw', `state/${this.sym}.json`, Buffer.from(JSON.stringify(this.state)), { upsert: true }); }
   // fetchDay(date) -> { kind:'ok', buf } | { kind:'none' } | { kind:'fail' }. Returns { fetched, skipped, failed }.
@@ -19,7 +21,7 @@ class Publisher {
     const out = { fetched: 0, skipped: 0, failed: [] };
     for (const d of dates) {
       const st = this.state.days[d];
-      if (st && st.kind === 'none') { out.skipped++; continue; }
+      if (st && st.kind === 'none' && this.since && d < this.since) { out.skipped++; continue; }   // a stored 'none' only counts before the symbol's first date; anywhere else it is re-checked (404 is never proof of a closed day)
       if (st && st.kind === 'ok' && have.has(st.name)) { out.skipped++; continue; }   // complete: validated earlier AND object still exists remotely
       const r = await fetchDay(d); out.fetched++;
       if (r.kind === 'none') { this.state.days[d] = { kind: 'none' }; continue; }
@@ -42,18 +44,23 @@ class Publisher {
   }
   // Build one month from stored raw days. Complete only if every non-Saturday date of the month is ok/none. Corrupt remote days are demoted to 'fail'.
   async buildMonth(month) {
-    const [y, m] = month.split('-').map(Number), n = new Date(Date.UTC(y, m, 0)).getUTCDate(), rows = [], missing = [];
+    const [y, m] = month.split('-').map(Number), n = new Date(Date.UTC(y, m, 0)).getUTCDate(), rows = [], missing = [], closedDays = []; let filler = 0;
     for (let day = 1; day <= n; day++) {
       const d = `${month}-${String(day).padStart(2, '0')}`; if (new Date(d + 'T00:00:00Z').getUTCDay() === 6) continue;
       const st = this.state.days[d]; if (!st || (st.kind !== 'ok' && st.kind !== 'none')) { missing.push(d); continue; }
       if (st.kind === 'none') continue;
       const b = await this.s.get('hub-raw', st.name);
       if (!b || sha256(b) !== st.sha || !validateDay(b, y, m, day).ok) { this.state.days[d] = { kind: 'fail' }; missing.push(d); continue; }
-      for (const k of parseDay(lzmaDecode(b), Date.UTC(y, m - 1, day) / 1e3)) rows.push(k);
+      let real = 0;
+      for (const k of parseDay(lzmaDecode(b), Date.UTC(y, m - 1, day) / 1e3)) {
+        if (isFiller(k)) { filler++; if (this.dropFiller) continue; } else real++;
+        rows.push(k);
+      }
+      if (!real) closedDays.push(d);                           // valid file, no real minute at all: confirmed closed day (holiday)
     }
     if (missing.length) { await this.save(); return { complete: false, missing }; }
     const bytes = encode(rows, this.digits, 1);
-    return { complete: true, bytes, rows: rows.length, firstMin: rows.length ? (rows[0].t - EPOCH) / 60 : 0, lastMin: rows.length ? (rows[rows.length - 1].t - EPOCH) / 60 : 0 };
+    return { complete: true, bytes, rows: rows.length, filler, closedDays, firstMin: rows.length ? (rows[0].t - EPOCH) / 60 : 0, lastMin: rows.length ? (rows[rows.length - 1].t - EPOCH) / 60 : 0 };
   }
   async candidate() { const h = this._sh; if (!h._cand) { const b = await this.s.get('hub-raw', CAND); h._cand = b ? parse(b) : { schema: 1, seq: 1, generated: new Date(0).toISOString(), symbols: {} }; } return h._cand; }   // read ONCE per run: never re-read what this run just wrote
   // Upload a built month as a new immutable version (skipped when identical to the current one) and record it in the candidate manifest.
@@ -94,4 +101,4 @@ async function gc({ store, manifestBytes }) {
   }
   return { deleted };
 }
-module.exports = { Publisher, finalize, gc, dayName };
+module.exports = { Publisher, finalize, gc, dayName, isFiller };
