@@ -5,17 +5,19 @@
 const fs = require('fs'), path = require('path');
 const { fetchDay } = require('../src/dukascopy'), { provisionalDays } = require('../src/dukascopy-ticks'), { Publisher } = require('../src/hub/publish'), { storeFor, fail } = require('../src/hub/env');
 const NOW = process.env.DK_NOW ? Date.parse(process.env.DK_NOW) / 1e3 : Date.now() / 1e3, TODAY = new Date(NOW * 1e3).toISOString().slice(0, 10), PROV = process.env.HUB_PROVISIONAL !== '0';
-const BUDGET = +(process.env.BUDGET_SEC || 1500) * 1000, t0 = Date.now(), ONLY = process.env.ONLY_SYMS ? process.env.ONLY_SYMS.split(',') : null;
+const BUDGET = +(process.env.BUDGET_SEC || 1800) * 1000, t0 = Date.now(), ONLY = process.env.ONLY_SYMS ? process.env.ONLY_SYMS.split(',') : null;
 const WAIT = process.env.DK_WAIT_MS === undefined ? {} : { directWaitMs: +process.env.DK_WAIT_MS, proxyWaitMs: +process.env.DK_WAIT_MS };
-if (process.env.DK_DIRECT_TRIES !== undefined) WAIT.directTries = +process.env.DK_DIRECT_TRIES;
+WAIT.directTries = process.env.DK_DIRECT_TRIES !== undefined ? +process.env.DK_DIRECT_TRIES : 2;
 const SYMS = JSON.parse(fs.readFileSync(process.env.SYMBOLS_FILE || path.join(__dirname, '..', 'ops', 'symbols.json'), 'utf8')).symbols.filter(x => !ONLY || ONLY.includes(x.sym));
 const ym = (y, m) => `${y}-${String(m).padStart(2, '0')}`, cur = TODAY.slice(0, 7), pv = (() => { let y = +cur.slice(0, 4), m = +cur.slice(5) - 1; if (m < 1) { m = 12; y--; } return ym(y, m); })();
 const datesOf = month => { const [y, m] = month.split('-').map(Number), n = new Date(Date.UTC(y, m, 0)).getUTCDate(), o = []; for (let d = 1; d <= n; d++) { const s = `${month}-${String(d).padStart(2, '0')}`; if (s <= TODAY && new Date(s + 'T00:00:00Z').getUTCDay() !== 6) o.push(s); } return o; };
 (async () => {
   const store = storeFor('HUB_WRITER'), shared = {}, rep = { published: 0, unchanged: 0, prov: 0, rejected: 0, symbols: 0, partial: 0 };
-  for (const x of SYMS) {
+  const loaded = []; for (const x of SYMS) { const pub = new Publisher({ store, sym: x.sym, digits: x.digits, shared }); await pub.load(); loaded.push([x, pub]); }
+  loaded.sort((a, b) => (a[1].state.rf || 0) - (b[1].state.rf || 0));            // least recently refreshed first: a run that runs out of time continues with the rest next time
+  for (const [x, pub] of loaded) {
     if (Date.now() - t0 > BUDGET) { console.log('budget used up; remaining symbols next run'); break; }
-    const stat = {}, pub = new Publisher({ store, sym: x.sym, digits: x.digits, shared }); await pub.load(); pub.state.final = pub.state.final || {};
+    const stat = {}; pub.state.rf = Date.now(); pub.state.final = pub.state.final || {};
     const months = [pv, cur].filter(mo => !pub.state.final[mo]); let ref = 0;
     const getDay = async d => { const [y, m, dd] = d.split('-').map(Number); const r = await fetchDay(x.dkid, y, m, dd, stat, WAIT); return r.kind === 'ok' ? r : { kind: 'fail' }; };   // 404 = not published yet, never a closed day
     for (const mo of months) {

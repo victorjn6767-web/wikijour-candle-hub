@@ -21,25 +21,27 @@ function ticksToM1(raw, hourStartSec) {
   return [...by.values()].sort((a, b) => a.t - b.t);
 }
 async function fetchHour(id, y, m, d, h, tries = 3, waitMs = 800) {
+  let why = '';
   for (let k = 0; k < tries; k++) {
     try {
       const r = await fetch(tickUrl(id, y, m, d, h), { headers: { 'user-agent': 'Mozilla/5.0 candle-hub' }, signal: AbortSignal.timeout(20000) });
       if (r.status === 404) return { kind: 'none' };
-      if (r.ok) { const buf = Buffer.from(await r.arrayBuffer()); if (buf.length < 13) return { kind: 'none' }; return { kind: 'ok', rows: ticksToM1(lzmaDecode(buf), Date.UTC(y, m - 1, d, h) / 1e3) }; }
-    } catch (e) { /* retry */ }
+      if (r.ok) { const buf = Buffer.from(await r.arrayBuffer()); if (buf.length < 13) return { kind: 'none' }; let raw; try { raw = lzmaDecode(buf); } catch (e) { if (/empty output/.test(String(e.message))) return { kind: 'none' }; throw e; } return { kind: 'ok', rows: ticksToM1(raw, Date.UTC(y, m - 1, d, h) / 1e3) }; }   // a valid file with zero ticks (closed hour) is 'no ticks', not a failure
+      why = 'http' + r.status; await r.arrayBuffer().catch(() => {});
+    } catch (e) { why = String(e && e.message || e).slice(0, 60); }
     await new Promise(r => setTimeout(r, waitMs * (k + 1)));
   }
-  return { kind: 'fail' };
+  return { kind: 'fail', why };
 }
 // Provisional rows for the given UTC dates ('YYYY-MM-DD'). Only hours that ended at least `lagSec` ago are requested. Returns Map(date -> rows) and stats.
-async function provisionalDays(id, dates, nowSec, { lagSec = 600, conc = 6 } = {}) {
-  const jobs = [], out = new Map(), st = { hours: 0, ok: 0, none: 0, fail: 0 };
+async function provisionalDays(id, dates, nowSec, { lagSec = 600, conc = 3 } = {}) {
+  const jobs = [], out = new Map(), st = { hours: 0, ok: 0, none: 0, fail: 0, why: {} };
   for (const dt of dates) { const [y, m, d] = dt.split('-').map(Number); for (let h = 0; h < 24; h++) if (Date.UTC(y, m - 1, d, h + 1) / 1e3 + lagSec <= nowSec) jobs.push([dt, y, m, d, h]); out.set(dt, []); }
   let i = 0;
   await Promise.all(Array.from({ length: conc }, async () => {
     for (;;) {
       const j = jobs[i++]; if (!j) return; st.hours++;
-      const r = await fetchHour(id, j[1], j[2], j[3], j[4]); st[r.kind]++;
+      const r = await fetchHour(id, j[1], j[2], j[3], j[4]); st[r.kind]++; if (r.why) st.why[r.why] = (st.why[r.why] || 0) + 1;
       if (r.kind === 'ok') out.get(j[0]).push(...r.rows);
     }
   }));

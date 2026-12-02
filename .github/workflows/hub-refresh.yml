@@ -3,6 +3,8 @@ name: hub-refresh
 # then signs the manifest when something changed. Holds no signing key itself (the sign job does) and no Service Role key. Environment `hub-prod` as hub-upload.
 on:
   workflow_dispatch:
+    inputs:
+      only: { description: 'Optional comma list of symbols (default: all 20)', default: '' }
 permissions:
   contents: read
   actions: write
@@ -31,6 +33,7 @@ jobs:
           HUB_WRITER_EMAIL: ${{ secrets.HUB_WRITER_EMAIL }}
           HUB_WRITER_PASSWORD: ${{ secrets.HUB_WRITER_PASSWORD }}
           DK_PROXY_URL: ${{ secrets.DK_PROXY_URL }}
+          ONLY_SYMS: ${{ inputs.only }}
       - name: sign when something changed
         if: steps.r.outputs.changed == 'true'
         run: gh workflow run hub-sign.yml --ref "${{ github.ref_name }}"
