@@ -11,7 +11,7 @@ const GH = process.env.GH_BIN || 'gh', REPO = process.env.GITHUB_REPOSITORY, UP 
 const BASE = JSON.parse(fs.readFileSync(process.env.PLAN_FILE || path.join(__dirname, '..', 'ops', 'hub-plan.json'), 'utf8')).chunks, T0 = Date.now();
 // Automatic new-month chunks: for each of the 20 fixed symbols, one monthly chunk per calendar month after the last month in the base plan, but only
 // once the month is over plus GRACE_D days (Dukascopy publishes with a delay; the publisher also refuses incomplete months, so this only avoids wasted tries).
-const GRACE_D = +(process.env.GRACE_DAYS || 3), TODAY = process.env.TODAY ? new Date(process.env.TODAY + 'T00:00:00Z') : new Date();
+const GRACE_D = +(process.env.GRACE_DAYS || 0), TODAY = process.env.TODAY ? new Date(process.env.TODAY + 'T00:00:00Z') : new Date();
 function generate() {
   const f = process.env.SYMBOLS_FILE || path.join(__dirname, '..', 'ops', 'symbols.json'); if (!fs.existsSync(f)) return [];
   const syms = JSON.parse(fs.readFileSync(f, 'utf8')).symbols, last = BASE.map(c => c.to).sort().pop(), out = [], have = new Set(BASE.map(c => `${c.sym}|${c.from}|${c.to}`));

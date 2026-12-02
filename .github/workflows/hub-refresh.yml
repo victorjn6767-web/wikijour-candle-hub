@@ -1,0 +1,40 @@
+name: hub-refresh
+# Scheduled refresh of the current month for the 20 fixed symbols: official M1 where Dukascopy has published it, provisional M1 (from hourly ticks) where it has not,
+# then signs the manifest when something changed. Holds no signing key itself (the sign job does) and no Service Role key. Environment `hub-prod` as hub-upload.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '7,37 * * * *'
+permissions:
+  contents: read
+  actions: write
+concurrency:
+  group: hub-publish
+  cancel-in-progress: false
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    environment: hub-prod
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version: 22 }
+      - name: guard (code only, no data, no secret-like strings)
+        run: node scripts/guard.js
+      - name: refresh
+        id: r
+        run: node scripts/hub-refresh.js
+        env:
+          HUB_URL: ${{ vars.HUB_URL }}
+          HUB_HOST: ${{ vars.HUB_HOST }}
+          HUB_ANON_KEY: ${{ vars.HUB_ANON_KEY }}
+          HUB_WRITER_EMAIL: ${{ secrets.HUB_WRITER_EMAIL }}
+          HUB_WRITER_PASSWORD: ${{ secrets.HUB_WRITER_PASSWORD }}
+          DK_PROXY_URL: ${{ secrets.DK_PROXY_URL }}
+      - name: sign when something changed
+        if: steps.r.outputs.changed == 'true'
+        run: gh workflow run hub-sign.yml --ref "${{ github.ref_name }}"
+        env:
+          GH_TOKEN: ${{ github.token }}

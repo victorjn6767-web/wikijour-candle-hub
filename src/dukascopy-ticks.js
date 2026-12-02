@@ -1,0 +1,49 @@
+'use strict';
+// Dukascopy hourly tick files (<HH>h_ticks.bi5, LZMA-alone, 20-byte big-endian records: u32 ms-in-hour, u32 ask, u32 bid, f32 askVol, f32 bidVol)
+// -> PROVISIONAL M1 rows (BID side, same integer scale as the official candle files). Used only for days whose official M1 file is not published yet;
+// the official day always replaces it (see Publisher.buildPartial). A missing/empty hour file is simply "no ticks" (closed market or not published yet), never an error.
+const { lzmaDecode } = require('./dukascopy');
+const pad = n => String(n).padStart(2, '0');
+const base = () => process.env.DK_BASE || 'https://datafeed.dukascopy.com/datafeed';
+const tickUrl = (id, y, m, d, h) => `${base()}/${id}/${y}/${pad(m - 1)}/${pad(d)}/${pad(h)}h_ticks.bi5`;
+
+// Returns sorted M1 rows [{t,o,h,l,c,v}] for one hour; ticks without a positive bid are ignored; volume = sum of bid volumes.
+function ticksToM1(raw, hourStartSec) {
+  if (raw.length % 20) throw new Error('bad tick length ' + raw.length);
+  const dv = new DataView(raw.buffer, raw.byteOffset, raw.byteLength), by = new Map();
+  for (let i = 0; i < raw.length; i += 20) {
+    const ms = dv.getUint32(i), bid = dv.getUint32(i + 8), vol = dv.getFloat32(i + 16);
+    if (ms >= 3600000 || !(bid > 0)) continue;
+    const t = hourStartSec + Math.floor(ms / 60000) * 60, k = by.get(t);
+    if (!k) by.set(t, { t, o: bid, h: bid, l: bid, c: bid, v: vol >= 0 ? vol : 0 });
+    else { if (bid > k.h) k.h = bid; if (bid < k.l) k.l = bid; k.c = bid; k.v += vol >= 0 ? vol : 0; }
+  }
+  return [...by.values()].sort((a, b) => a.t - b.t);
+}
+async function fetchHour(id, y, m, d, h, tries = 3, waitMs = 800) {
+  for (let k = 0; k < tries; k++) {
+    try {
+      const r = await fetch(tickUrl(id, y, m, d, h), { headers: { 'user-agent': 'Mozilla/5.0 candle-hub' }, signal: AbortSignal.timeout(20000) });
+      if (r.status === 404) return { kind: 'none' };
+      if (r.ok) { const buf = Buffer.from(await r.arrayBuffer()); if (buf.length < 13) return { kind: 'none' }; return { kind: 'ok', rows: ticksToM1(lzmaDecode(buf), Date.UTC(y, m - 1, d, h) / 1e3) }; }
+    } catch (e) { /* retry */ }
+    await new Promise(r => setTimeout(r, waitMs * (k + 1)));
+  }
+  return { kind: 'fail' };
+}
+// Provisional rows for the given UTC dates ('YYYY-MM-DD'). Only hours that ended at least `lagSec` ago are requested. Returns Map(date -> rows) and stats.
+async function provisionalDays(id, dates, nowSec, { lagSec = 600, conc = 6 } = {}) {
+  const jobs = [], out = new Map(), st = { hours: 0, ok: 0, none: 0, fail: 0 };
+  for (const dt of dates) { const [y, m, d] = dt.split('-').map(Number); for (let h = 0; h < 24; h++) if (Date.UTC(y, m - 1, d, h + 1) / 1e3 + lagSec <= nowSec) jobs.push([dt, y, m, d, h]); out.set(dt, []); }
+  let i = 0;
+  await Promise.all(Array.from({ length: conc }, async () => {
+    for (;;) {
+      const j = jobs[i++]; if (!j) return; st.hours++;
+      const r = await fetchHour(id, j[1], j[2], j[3], j[4]); st[r.kind]++;
+      if (r.kind === 'ok') out.get(j[0]).push(...r.rows);
+    }
+  }));
+  for (const rows of out.values()) rows.sort((a, b) => a.t - b.t);
+  return { days: out, stat: st };
+}
+module.exports = { tickUrl, ticksToM1, fetchHour, provisionalDays };
