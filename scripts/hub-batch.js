@@ -13,6 +13,7 @@ const BASE = JSON.parse(fs.readFileSync(process.env.PLAN_FILE || path.join(__dir
 // once the month is over plus GRACE_D days (Dukascopy publishes with a delay; the publisher also refuses incomplete months, so this only avoids wasted tries).
 const GRACE_D = +(process.env.GRACE_DAYS || 0), TODAY = process.env.TODAY ? new Date(process.env.TODAY + 'T00:00:00Z') : new Date();
 function generate() {
+  if (process.env.GEN_NEW_MONTHS !== '1') return [];   // new months are now kept current by hub-refresh (official + provisional); the batch only covers the fixed historical plan
   const f = process.env.SYMBOLS_FILE || path.join(__dirname, '..', 'ops', 'symbols.json'); if (!fs.existsSync(f)) return [];
   const syms = JSON.parse(fs.readFileSync(f, 'utf8')).symbols, last = BASE.map(c => c.to).sort().pop(), out = [], have = new Set(BASE.map(c => `${c.sym}|${c.from}|${c.to}`));
   let y = +last.slice(0, 4), m = +last.slice(5, 7) + 1; if (m > 12) { m = 1; y++; }
