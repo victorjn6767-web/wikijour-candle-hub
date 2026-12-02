@@ -33,6 +33,6 @@ test('refresh job: official days stay official, days without an official file be
   r = await run(S('hub-refresh.js'), env); assert.match(r.out, /unchanged v1/);   // idempotent
   state.officialFrom = 99; r = await run(S('hub-refresh.js'), Object.assign({}, env, { DK_NOW: '2026-11-06T10:20:00Z' })); assert.strictEqual(r.code, 0, r.out);
   assert.match(r.out, /official=6d prov=\[\]/); assert.match(r.out, /published v2/);   // days 4,5 became official: provisional minutes replaced by the official ones
-  await finalize({ store: W, privatePem: keys.privatePem }); d = await rd.month('XAUUSD', '2026-11');
+  await finalize({ store: W, privatePem: keys.privatePem }); d = await new HubReader({ read: (p, max) => R.get('hub', p, max), trusted }).month('XAUUSD', '2026-11');
   assert.strictEqual(d.runs.filter(x => x[0] === 0).reduce((a, x) => a + x[1], 0), 6 * 60);
 });
