@@ -100,7 +100,7 @@ class Publisher {
     }
     const back = await this.s.get('hub', monthPath(this.sym, month, v), LIM.file); if (!back || sha256(back) !== sha) throw new Error('read-back verification failed');
     s.months[month] = { v, bytes: built.bytes.length, sha256: sha, rows: built.rows, firstMin: built.firstMin, lastMin: built.lastMin };
-    await this.s.put('hub-raw', CAND, serialize(cand), { upsert: true }); return { changed: true, v };
+    const h = this._sh; h._w = (h._w || Promise.resolve()).catch(() => {}).then(() => this.s.put('hub-raw', CAND, serialize(cand), { upsert: true })); await h._w; return { changed: true, v };   // manifest writes are queued: with several symbols in parallel the newest snapshot is always the last one written
   }
 }
 // Signing step (separate job/environment): promotes the candidate to the signed, published manifest. Never runs in the upload job.

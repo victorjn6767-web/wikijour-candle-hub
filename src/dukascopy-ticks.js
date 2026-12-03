@@ -34,6 +34,8 @@ async function fetchHour(id, y, m, d, h, tries = 2, waitMs = 1000) {
   return { kind: 'fail', why };
 }
 // Provisional rows for the given UTC dates ('YYYY-MM-DD'). Only hours that ended at least `lagSec` ago are requested. Returns Map(date -> rows) and stats.
+const CTL = { pause: 0 };   // one back-off shared by every symbol/worker in the process: when the source answers 503 everybody slows down together, on success it recovers
+const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function provisionalDays(id, dates, nowSec, { lagSec = 600, conc = 2, prev, deadline = 0 } = {}) {   // prev: Map(date -> rows) from the previous published version: finished hours are immutable, so they are kept and not requested again
   const jobs = [], out = new Map(), st = { hours: 0, ok: 0, none: 0, fail: 0, left: 0, why: {} };
   for (const dt of dates) { const [y, m, d] = dt.split('-').map(Number), pr = (prev && prev.get(dt)) || [], got = new Set(pr.map(k => Math.floor((k.t - Date.UTC(y, m - 1, d) / 1e3) / 3600))); for (let h = 0; h < 24; h++) if (!got.has(h) && Date.UTC(y, m - 1, d, h + 1) / 1e3 + lagSec <= nowSec) jobs.push([dt, y, m, d, h]); out.set(dt, pr.slice()); }
@@ -42,7 +44,7 @@ async function provisionalDays(id, dates, nowSec, { lagSec = 600, conc = 2, prev
   await Promise.all(Array.from({ length: conc }, async () => {
     for (;;) {
       const j = jobs[i++]; if (!j) return; if (deadline && Date.now() > deadline) { st.left += jobs.length - i + 1; i = jobs.length; return; } st.hours++;
-      const r = await fetchHour(id, j[1], j[2], j[3], j[4]); st[r.kind]++; if (r.why) st.why[r.why] = (st.why[r.why] || 0) + 1;
+      if (CTL.pause) await sleep(CTL.pause); const r = await fetchHour(id, j[1], j[2], j[3], j[4]); st[r.kind]++; if (r.kind === 'fail' && /503|429/.test(r.why || '')) CTL.pause = Math.min(8000, (CTL.pause || 500) * 2); else if (r.kind !== 'fail') CTL.pause = Math.floor(CTL.pause / 2); if (r.why) st.why[r.why] = (st.why[r.why] || 0) + 1;
       if (r.kind === 'ok') out.get(j[0]).push(...r.rows);
     }
   }));

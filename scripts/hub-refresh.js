@@ -11,18 +11,28 @@ WAIT.directTries = process.env.DK_DIRECT_TRIES !== undefined ? +process.env.DK_D
 const SYMS = JSON.parse(fs.readFileSync(process.env.SYMBOLS_FILE || path.join(__dirname, '..', 'ops', 'symbols.json'), 'utf8')).symbols.filter(x => !ONLY || ONLY.includes(x.sym));
 const ym = (y, m) => `${y}-${String(m).padStart(2, '0')}`, cur = TODAY.slice(0, 7), pv = (() => { let y = +cur.slice(0, 4), m = +cur.slice(5) - 1; if (m < 1) { m = 12; y--; } return ym(y, m); })();
 const datesOf = month => { const [y, m] = month.split('-').map(Number), n = new Date(Date.UTC(y, m, 0)).getUTCDate(), o = []; for (let d = 1; d <= n; d++) { const s = `${month}-${String(d).padStart(2, '0')}`; if (s <= TODAY && new Date(s + 'T00:00:00Z').getUTCDay() !== 6) o.push(s); } return o; };
+const SYM_CONC = Math.max(1, +(process.env.SYM_CONC || 3)), MAX_BACK = +(process.env.MAX_BACK_MONTHS || 6), NA_MIN = process.env.NA_RETRY_MIN === undefined ? 90 : +process.env.NA_RETRY_MIN;
+const monthsBack = (last) => { const o = []; let [y, m] = cur.split('-').map(Number); for (let i = 0; i < MAX_BACK; i++) { o.unshift(ym(y, m)); if (--m < 1) { m = 12; y--; } } return o.filter(mo => mo >= last); };
+const isDue = d => d <= TODAY && new Date(d + 'T00:00:00Z').getUTCDay() !== 6;
 (async () => {
-  const store = storeFor('HUB_WRITER'), shared = {}, rep = { backlog: 0, published: 0, unchanged: 0, prov: 0, rejected: 0, symbols: 0, partial: 0 };
+  const store = storeFor('HUB_WRITER'), shared = {}, rep = { backlog: 0, progress: 0, published: 0, unchanged: 0, prov: 0, rejected: 0, symbols: 0, partial: 0, skipped: [] }, out = {};
   const loaded = []; for (const x of SYMS) { const pub = new Publisher({ store, sym: x.sym, digits: x.digits, shared }); await pub.load(); loaded.push([x, pub]); }
-  loaded.sort((a, b) => (a[1].state.rf || 0) - (b[1].state.rf || 0));            // least recently refreshed first: a run that runs out of time continues with the rest next time
+  // QUEUE: every symbol, and for each one every non-final month from (its newest published month - 1) up to the current month, so no symbol or month is ever left out of the work list.
+  const cand = await loaded[0][1].candidate();
   for (const [x, pub] of loaded) {
-    if (Date.now() - t0 > BUDGET) { console.log('budget used up; remaining symbols next run'); break; }
+    const have = Object.keys((cand.symbols[x.sym] && cand.symbols[x.sym].months) || {}).sort(), newest = have.length ? have[have.length - 1] : pv;
+    pub.state.final = pub.state.final || {}; pub.state.na = pub.state.na || {};
+    const from = newest < pv ? newest : pv; x.months = monthsBack(from).filter(mo => !pub.state.final[mo]);
+  }
+  loaded.sort((a, b) => (a[1].state.rf || 0) - (b[1].state.rf || 0));              // least recently refreshed first
+  console.log(`queue: ${loaded.length} symbols, months per symbol: ${loaded.map(([x]) => x.sym + ':' + x.months.length).join(' ')}`);
+  const PER = +(process.env.PER_SYMBOL_SEC || 0) * 1000 || Math.max(60e3, Math.floor(BUDGET * SYM_CONC / Math.max(1, loaded.length)));
+  const queue = loaded.slice();
+  async function doSymbol(x, pub) {
     const stat = {}, tsym = Date.now(), dl = () => Math.min(t0 + BUDGET, tsym + 25000); pub.state.rf = Date.now();   // official-day phase is short, so failing official downloads can never starve the tick phase
-    pub.state.final = pub.state.final || {};
-    const months = [pv, cur].filter(mo => !pub.state.final[mo]); let ref = 0;
-    pub.state.na = pub.state.na || {};
-    const getDay = async d => { if (Date.now() > dl()) return { kind: 'fail' }; if (Date.now() - (pub.state.na[d] || 0) < (process.env.NA_RETRY_MIN === undefined ? 90 : +process.env.NA_RETRY_MIN) * 60 * 1e3) return { kind: 'fail' }; pub.state.na[d] = Date.now(); const [y, m, dd] = d.split('-').map(Number); const r = await fetchDay(x.dkid, y, m, dd, stat, WAIT); return r.kind === 'ok' ? r : { kind: 'fail' }; };   // unpublished official day: retried at most every 90 min; 404 = not published yet, never a closed day
-    for (const mo of months) {
+    const R = out[x.sym] = { months: {}, ticks: { hours: 0, ok: 0, none: 0, fail: 0, left: 0 }, at: new Date().toISOString() }; let ref = 0;
+    const getDay = async d => { if (Date.now() > dl()) return { kind: 'fail' }; if (Date.now() - (pub.state.na[d] || 0) < NA_MIN * 60 * 1e3) return { kind: 'fail' }; pub.state.na[d] = Date.now(); const [y, m, dd] = d.split('-').map(Number); const r = await fetchDay(x.dkid, y, m, dd, stat, WAIT); if (r.kind === 'ok') rep.progress++; return r.kind === 'ok' ? r : { kind: 'fail' }; };   // unpublished official day: retried at most every 90 min; 404 = not published yet, never a closed day
+    for (const mo of x.months) {
       const dates = datesOf(mo); if (!dates.length) continue;
       const s = await pub.syncDays(dates, getDay);
       const pend = dates.filter(d => !(pub.state.days[d] && pub.state.days[d].kind === 'ok'));
@@ -31,15 +41,37 @@ const datesOf = month => { const [y, m] = month.split('-').map(Number), n = new 
       const prov = PROV && pend.length ? await provisionalDays(x.dkid, pend, NOW, { prev, deadline: Math.min(t0 + BUDGET, Date.now() + PER) }) : null;
       const b = await pub.buildPartial(mo, prov && prov.days, ref); if (b.lastOfficialClose) ref = b.lastOfficialClose;
       rep.symbols += mo === cur ? 1 : 0; rep.rejected += b.rejected.length;
+      const due = b.missing.filter(isDue); R.months[mo] = { rows: b.rows || 0, official: b.official, prov: b.provDays.length, gaps: due.length, gapDays: due.map(d => d.slice(8)) };
+      if (prov) { for (const k of ['hours', 'ok', 'none', 'fail', 'left']) R.ticks[k] += prov.stat[k] || 0; rep.progress += prov.stat.ok; if (prov.stat.fail > 0 || prov.stat.left > 0) rep.backlog = 1; }
       if (!b.rows) { console.log(`${x.sym} ${mo}: no rows yet`); continue; }
-      if (prov && (prov.stat.fail > 0 || prov.stat.left > 0)) rep.backlog = 1;
-      const r = await pub.publishMonth(mo, b); r.changed ? rep.published++ : rep.unchanged++; if (r.changed && process.env.GITHUB_OUTPUT && !rep.flag) { rep.flag = 1; fs.appendFileSync(process.env.GITHUB_OUTPUT, 'changed=true\n'); } if (b.provDays.length) rep.prov += b.provDays.length;
+      const r = await pub.publishMonth(mo, b); r.changed ? rep.published++ : rep.unchanged++; if (r.changed) { rep.progress++; if (process.env.GITHUB_OUTPUT && !rep.flag) { rep.flag = 1; fs.appendFileSync(process.env.GITHUB_OUTPUT, 'changed=true\n'); } } if (b.provDays.length) rep.prov += b.provDays.length;
       const over = mo < cur, fin = b.complete && over && !b.missing.length; if (fin) pub.state.final[mo] = 1; else if (!b.complete) rep.partial++;
-      console.log(`${x.sym} ${mo}: rows=${b.rows} official=${b.official}d prov=[${b.provDays.map(d => d.slice(8)).join(',')}] missing=[${b.missing.map(d => d.slice(8)).join(',')}]${b.rejected.length ? ' REJECTED=' + b.rejected.join(',') : ''} ${r.changed ? 'published v' + r.v : 'unchanged v' + r.v}${fin ? ' FINAL' : ''} fetchedDays=${s.fetched} failed=${s.failed.length}${prov ? ' ticks=' + JSON.stringify(prov.stat) : ''}`);
+      console.log(`${x.sym} ${mo}: rows=${b.rows} official=${b.official}d prov=[${b.provDays.map(d => d.slice(8)).join(',')}] missing=[${due.map(d => d.slice(8)).join(',')}]${b.rejected.length ? ' REJECTED=' + b.rejected.join(',') : ''} ${r.changed ? 'published v' + r.v : 'unchanged v' + r.v}${fin ? ' FINAL' : ''} fetchedDays=${s.fetched} failed=${s.failed.length}${prov ? ' ticks=' + JSON.stringify(prov.stat) : ''}`);
     }
     await pub.save();
   }
-  if (Date.now() - t0 > BUDGET) rep.backlog = 1;
+  // PARALLEL, CONTROLLED: SYM_CONC symbols at a time (each with its own small tick pool and a shared 503 back-off), all inside one time budget.
+  await Promise.all(Array.from({ length: SYM_CONC }, async () => {
+    for (;;) {
+      if (Date.now() - t0 > BUDGET) return; const it = queue.shift(); if (!it) return;
+      try { await doSymbol(it[0], it[1]); } catch (e) { console.log(`${it[0].sym}: ${(e && e.message) || e}`); rep.backlog = 1; }
+    }
+  }));
+  for (const [x] of queue) rep.skipped.push(x.sym);
+  if (rep.skipped.length) { console.log(`budget used up; not reached this run (first in the next run): ${rep.skipped.join(',')}`); rep.backlog = 1; }
+  if (!rep.progress && !rep.skipped.length) rep.backlog = 0;                         // nothing moved this run: do not chain endlessly against a refusing source
+  // PROGRESS REPORT (per symbol): days received, candles stored, gaps left. Symbols not reached keep their previous record.
+  let prevRep = {}; try { const b = await store.get('hub-raw', 'state/PROGRESS.json'); if (b) prevRep = JSON.parse(b.toString('utf8')).symbols || {}; } catch (e) {}
+  const cm = (await loaded[0][1].candidate()).symbols, rows = [];
+  for (const x of SYMS) {
+    const R = out[x.sym] || prevRep[x.sym] || { months: {}, ticks: {} }, ms = R.months || {}, sum = f => Object.values(ms).reduce((a, m) => a + (m[f] || 0), 0);
+    const stored = Object.values((cm[x.sym] && cm[x.sym].months) || {}).reduce((a, m) => a + (m.rows || 0), 0);
+    R.official = sum('official'); R.provisional = sum('prov'); R.gaps = sum('gaps'); R.candles = stored; R.sym = x.sym; R.fresh = !!out[x.sym]; out[x.sym] = R; rows.push(R);
+  }
+  const line = r => `${r.sym.padEnd(7)} official=${String(r.official).padStart(3)}d prov=${String(r.provisional).padStart(3)}d candles=${String(r.candles).padStart(8)} gaps=${String(r.gaps).padStart(3)}d tickHoursLeft=${(r.ticks && r.ticks.left) || 0}${r.fresh ? '' : ' (previous run)'}`;
+  console.log('PROGRESS\n' + rows.map(line).join('\n'));
+  try { await store.put('hub-raw', 'state/PROGRESS.json', Buffer.from(JSON.stringify({ at: new Date().toISOString(), symbols: out })), { upsert: true }); } catch (e) { console.log('progress not saved: ' + e.message); }
+  if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, '### Candle Hub progress\n| symbol | official days | provisional days | candles | gap days | tick hours left |\n|---|---|---|---|---|---|\n' + rows.map(r => `| ${r.sym} | ${r.official} | ${r.provisional} | ${r.candles} | ${r.gaps} | ${(r.ticks && r.ticks.left) || 0}${r.fresh ? '' : ' (prev)'} |`).join('\n') + '\n');
   if (rep.backlog && process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, 'backlog=true\n');
   console.log(`refresh done: ${JSON.stringify(rep)}`);
 })().catch(e => fail((e && e.message) || e));
