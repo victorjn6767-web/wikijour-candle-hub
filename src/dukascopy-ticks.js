@@ -21,30 +21,36 @@ function ticksToM1(raw, hourStartSec) {
   return [...by.values()].sort((a, b) => a.t - b.t);
 }
 async function fetchHour(id, y, m, d, h, tries = 2, waitMs = 1000) {
+  // Route: the Cloudflare relay first when DK_PROXY_URL is set (GitHub runner IPs are throttled / dropped by Dukascopy), then a direct request. The relay answers 200 + x-upstream-status.
+  const proxy = process.env.DK_PROXY_URL || '', direct = tickUrl(id, y, m, d, h), via = [];
+  if (proxy && !process.env.DK_BASE) via.push(`${proxy}/raw?i=${id}&tf=tick&y=${y}&m=${m}&d=${d}&h=${h}`); via.push(direct);
   let why = '';
   for (let k = 0; k < tries; k++) {
-    try {
-      const r = await fetch(tickUrl(id, y, m, d, h), { headers: { 'user-agent': 'Mozilla/5.0 candle-hub' }, signal: AbortSignal.timeout(12000) });
-      if (r.status === 404) return { kind: 'none' };
-      if (r.ok) { const buf = Buffer.from(await r.arrayBuffer()); if (buf.length < 13) return { kind: 'none' }; let raw; try { raw = lzmaDecode(buf); } catch (e) { if (/empty output/.test(String(e.message))) return { kind: 'none' }; throw e; } return { kind: 'ok', rows: ticksToM1(raw, Date.UTC(y, m - 1, d, h) / 1e3) }; }   // a valid file with zero ticks (closed hour) is 'no ticks', not a failure
-      why = 'http' + r.status; await r.arrayBuffer().catch(() => {});
-    } catch (e) { why = String(e && e.message || e).slice(0, 60); }
+    for (const url of via) {
+      const px = url !== direct;
+      try {
+        const r = await fetch(url, { headers: { 'user-agent': 'Mozilla/5.0 candle-hub' }, signal: AbortSignal.timeout(12000) });
+        let st = r.status; if (px && r.ok) { const up = r.headers.get('x-upstream-status'); if (up && up !== '200') st = +up; }
+        if (st === 404) { await r.arrayBuffer().catch(() => {}); return { kind: 'none' }; }
+        if (st === 200) { const buf = Buffer.from(await r.arrayBuffer()); if (buf.length < 13) return { kind: 'none' }; let raw; try { raw = lzmaDecode(buf); } catch (e) { if (/empty output/.test(String(e.message))) return { kind: 'none' }; why = 'decode'; continue; } return { kind: 'ok', rows: ticksToM1(raw, Date.UTC(y, m - 1, d, h) / 1e3) }; }
+        why = (px ? 'px' : '') + 'http' + st; await r.arrayBuffer().catch(() => {});
+      } catch (e) { why = (px ? 'px:' : '') + String(e && e.message || e).slice(0, 50); }
+    }
     await new Promise(r => setTimeout(r, waitMs * (k + 1)));
   }
   return { kind: 'fail', why };
 }
-// Provisional rows for the given UTC dates ('YYYY-MM-DD'). Only hours that ended at least `lagSec` ago are requested. Returns Map(date -> rows) and stats.
 const CTL = { pause: 0 };   // one back-off shared by every symbol/worker in the process: when the source answers 503 everybody slows down together, on success it recovers
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-async function provisionalDays(id, dates, nowSec, { lagSec = 600, conc = 2, prev, deadline = 0 } = {}) {   // prev: Map(date -> rows) from the previous published version: finished hours are immutable, so they are kept and not requested again
-  const jobs = [], out = new Map(), st = { hours: 0, ok: 0, none: 0, fail: 0, left: 0, why: {} };
-  for (const dt of dates) { const [y, m, d] = dt.split('-').map(Number), pr = (prev && prev.get(dt)) || [], got = new Set(pr.map(k => Math.floor((k.t - Date.UTC(y, m - 1, d) / 1e3) / 3600))); for (let h = 0; h < 24; h++) if (!got.has(h) && Date.UTC(y, m - 1, d, h + 1) / 1e3 + lagSec <= nowSec) jobs.push([dt, y, m, d, h]); out.set(dt, pr.slice()); }
+async function provisionalDays(id, dates, nowSec, { lagSec = 600, conc = 2, prev, deadline = 0, only } = {}) {   // prev: Map(date -> rows) from the previous published version: finished hours are immutable, so they are kept and not requested again
+  const jobs = [], out = new Map(), st = { hours: 0, ok: 0, none: 0, fail: 0, left: 0, why: {}, res: {} };
+  for (const dt of dates) { const [y, m, d] = dt.split('-').map(Number), pr = (prev && prev.get(dt)) || [], got = new Set(pr.map(k => Math.floor((k.t - Date.UTC(y, m - 1, d) / 1e3) / 3600))); for (let h = 0; h < 24; h++) if (!got.has(h) && (!only || (only.get(dt) && only.get(dt).has(h))) && Date.UTC(y, m - 1, d, h + 1) / 1e3 + lagSec <= nowSec) jobs.push([dt, y, m, d, h]); out.set(dt, pr.slice()); }
   jobs.sort((a, b) => (b[1] - a[1]) || (b[2] - a[2]) || (b[3] - a[3]) || (b[4] - a[4]));   // newest hours first: what the chart shows first is repaired first
   let i = 0;
   await Promise.all(Array.from({ length: conc }, async () => {
     for (;;) {
       const j = jobs[i++]; if (!j) return; if (deadline && Date.now() > deadline) { st.left += jobs.length - i + 1; i = jobs.length; return; } st.hours++;
-      if (CTL.pause) await sleep(CTL.pause); const r = await fetchHour(id, j[1], j[2], j[3], j[4]); st[r.kind]++; if (r.kind === 'fail' && /503|429/.test(r.why || '')) CTL.pause = Math.min(8000, (CTL.pause || 500) * 2); else if (r.kind !== 'fail') CTL.pause = Math.floor(CTL.pause / 2); if (r.why) st.why[r.why] = (st.why[r.why] || 0) + 1;
+      if (CTL.pause) await sleep(CTL.pause); const r = await fetchHour(id, j[1], j[2], j[3], j[4]); st[r.kind]++; st.res[j[0] + '|' + j[4]] = r.kind; if (r.kind === 'fail' && /503|429/.test(r.why || '')) CTL.pause = Math.min(8000, (CTL.pause || 500) * 2); else if (r.kind !== 'fail') CTL.pause = Math.floor(CTL.pause / 2); if (r.why) st.why[r.why] = (st.why[r.why] || 0) + 1;
       if (r.kind === 'ok') out.get(j[0]).push(...r.rows);
     }
   }));

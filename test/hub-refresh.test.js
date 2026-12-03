@@ -25,7 +25,7 @@ test('refresh job: official days stay official, days without an official file be
   const env = { HUB_URL: M.url, HUB_HOST: M.host, HUB_ANON_KEY: M.anon, HUB_ALLOW_LOOPBACK: '1', NA_RETRY_MIN: '0', HUB_WRITER_EMAIL: 'w@x', HUB_WRITER_PASSWORD: 'writer-pass-9f3a', DK_BASE: `http://127.0.0.1:${srv.address().port}/datafeed`, DK_WAIT_MS: '1', DK_DIRECT_TRIES: '1', ONLY_SYMS: 'XAUUSD', DK_NOW: '2026-11-05T10:20:00Z' };
   const S = f => path.join(__dirname, '..', 'scripts', f), keys = newKeyPair(), trusted = { [keyId(keys.publicPem)]: keys.publicPem };
   const W = new Store({ url: M.url, expectedHost: M.host, anonKey: M.anon, email: 'w@x', password: 'writer-pass-9f3a' }), R = new Store({ url: M.url, expectedHost: M.host, anonKey: M.anon, email: 'r@x', password: 'reader-pass-77c1' });
-  let r = await run(S('hub-refresh.js'), env); assert.strictEqual(r.code, 0, r.out);
+  let r = await run(S('hub-refresh.js'), env); assert.strictEqual(r.code, 0, r.out); assert.match(r.out, /PROGRESS[\s\S]*check=/);
   assert.match(r.out, /XAUUSD 2026-11: .*official=3d prov=\[04,05\]/); assert.match(r.out, /published v1/);
   await finalize({ store: W, privatePem: keys.privatePem });
   const rd = new HubReader({ read: (p, max) => R.get('hub', p, max), trusted }); let d = await rd.month('XAUUSD', '2026-11');

@@ -17,6 +17,7 @@ const isDue = d => d <= TODAY && new Date(d + 'T00:00:00Z').getUTCDay() !== 6;
 (async () => {
   const store = storeFor('HUB_WRITER'), shared = {}, rep = { backlog: 0, progress: 0, published: 0, unchanged: 0, prov: 0, rejected: 0, symbols: 0, partial: 0, skipped: [] }, out = {};
   const loaded = []; for (const x of SYMS) { const pub = new Publisher({ store, sym: x.sym, digits: x.digits, shared }); await pub.load(); loaded.push([x, pub]); }
+  let prevRep = {}; try { const pb = await store.get('hub-raw', 'state/PROGRESS.json'); if (pb) prevRep = JSON.parse(pb.toString('utf8')).symbols || {}; } catch (e) {}
   // QUEUE: every symbol, and for each one every non-final month from (its newest published month - 1) up to the current month, so no symbol or month is ever left out of the work list.
   const cand = await loaded[0][1].candidate();
   for (const [x, pub] of loaded) {
@@ -36,12 +37,22 @@ const isDue = d => d <= TODAY && new Date(d + 'T00:00:00Z').getUTCDay() !== 6;
       const dates = datesOf(mo); if (!dates.length) continue;
       const s = await pub.syncDays(dates, getDay);
       const pend = dates.filter(d => !(pub.state.days[d] && pub.state.days[d].kind === 'ok'));
-      let prev = new Map();                                              // provisional minutes already published for this month (never lose them to a flaky tick download)
-      try { const c = await pub.candidate(), e = c.symbols[x.sym] && c.symbols[x.sym].months[mo]; if (e) { const f = await store.get('hub', monthPath(x.sym, mo, e.v), 8 << 20); if (f) { const d = decode(f); let i = 0; for (const [code, len] of d.runs) { for (let j = 0; j < len; j++, i++) if (code === 1) { const r = d.rows[i], dt = new Date(r.t * 1e3).toISOString().slice(0, 10); if (pend.includes(dt)) (prev.get(dt) || prev.set(dt, []).get(dt)).push(r); } } } } } catch (e) { prev = new Map(); }
+      let prev = new Map(), keep = new Map();                                              // provisional minutes already published for this month (never lose them to a flaky tick download)
+      try { const c = await pub.candidate(), e = c.symbols[x.sym] && c.symbols[x.sym].months[mo]; if (e) { const f = await store.get('hub', monthPath(x.sym, mo, e.v), 8 << 20); if (f) { const d = decode(f); let i = 0; for (const [code, len] of d.runs) { for (let j = 0; j < len; j++, i++) if (code === 1) { const r = d.rows[i], dt = new Date(r.t * 1e3).toISOString().slice(0, 10); const M2 = pend.includes(dt) ? prev : keep; (M2.get(dt) || M2.set(dt, []).get(dt)).push(r); } } } } } catch (e) { prev = new Map(); keep = new Map(); }
       const prov = PROV && pend.length ? await provisionalDays(x.dkid, pend, NOW, { prev, deadline: Math.min(t0 + BUDGET, Date.now() + PER) }) : null;
-      const b = await pub.buildPartial(mo, prov && prov.days, ref); if (b.lastOfficialClose) ref = b.lastOfficialClose;
+      // SELF-REPAIR: hours the last check found empty inside days that already have an official file are filled from ticks (marked provisional; official minutes are never touched). Healed rows are kept between runs.
+      let fill = keep.size ? keep : null; pub.state.gt = pub.state.gt || {};
+      const hs = (((prevRep[x.sym] || {}).gapHours) || []).filter(k => k.startsWith(mo) && pub.state.days[k.slice(0, 10)] && pub.state.days[k.slice(0, 10)].kind === 'ok').filter(k => { const g = pub.state.gt[k]; return !g || g.n < 3 || Date.now() - g.at > 6 * 36e5; }).slice(0, 48);
+      if (PROV && hs.length) {
+        const only = new Map(); for (const k of hs) { const [d, h] = k.split('|'); (only.get(d) || only.set(d, new Set()).get(d)).add(+h); }
+        const fr = await provisionalDays(x.dkid, [...only.keys()], NOW, { only, deadline: Math.min(t0 + BUDGET, Date.now() + PER) });
+        fill = fill || new Map(); for (const [d, rr] of fr.days) { if (!rr.length) continue; const ex = fill.get(d) || [], seen = new Set(ex.map(r => r.t)); fill.set(d, ex.concat(rr.filter(r => !seen.has(r.t))).sort((a, b) => a.t - b.t)); }
+        for (const k of hs) { if (fr.stat.res[k] === 'ok') delete pub.state.gt[k]; else pub.state.gt[k] = { n: ((pub.state.gt[k] || {}).n || 0) + 1, at: Date.now() }; }
+        for (const k of ['hours', 'ok', 'none', 'fail', 'left']) R.ticks[k] += fr.stat[k] || 0; rep.progress += fr.stat.ok; R.healTried = (R.healTried || 0) + hs.length;
+      }
+      const b = await pub.buildPartial(mo, prov && prov.days, ref, fill); if (b.lastOfficialClose) ref = b.lastOfficialClose;
       rep.symbols += mo === cur ? 1 : 0; rep.rejected += b.rejected.length;
-      const due = b.missing.filter(isDue); R.months[mo] = { rows: b.rows || 0, official: b.official, prov: b.provDays.length, gaps: due.length, gapDays: due.map(d => d.slice(8)) };
+      const due = b.missing.filter(isDue); R.months[mo] = { rows: b.rows || 0, official: b.official, filled: b.filled || 0, prov: b.provDays.length, gaps: due.length, gapDays: due.map(d => d.slice(8)) };
       if (prov) { for (const k of ['hours', 'ok', 'none', 'fail', 'left']) R.ticks[k] += prov.stat[k] || 0; rep.progress += prov.stat.ok; if (prov.stat.fail > 0 || prov.stat.left > 0) rep.backlog = 1; }
       if (!b.rows) { console.log(`${x.sym} ${mo}: no rows yet`); continue; }
       const r = await pub.publishMonth(mo, b); r.changed ? rep.published++ : rep.unchanged++; if (r.changed) { rep.progress++; if (process.env.GITHUB_OUTPUT && !rep.flag) { rep.flag = 1; fs.appendFileSync(process.env.GITHUB_OUTPUT, 'changed=true\n'); } } if (b.provDays.length) rep.prov += b.provDays.length;
@@ -60,18 +71,27 @@ const isDue = d => d <= TODAY && new Date(d + 'T00:00:00Z').getUTCDay() !== 6;
   for (const [x] of queue) rep.skipped.push(x.sym);
   if (rep.skipped.length) { console.log(`budget used up; not reached this run (first in the next run): ${rep.skipped.join(',')}`); rep.backlog = 1; }
   if (!rep.progress && !rep.skipped.length) rep.backlog = 0;                         // nothing moved this run: do not chain endlessly against a refusing source
+  // CHECKER: minute-level uniformity check of everything now stored (last 10 days, every symbol) against the trading calendar and the other symbols; its gap list drives the next self-repair.
+  let chk = {}; try {
+    const w1 = Math.floor(NOW / 60) * 60, w0 = w1 - 10 * 86400, rowsBy = {}, cm0 = (await loaded[0][1].candidate()).symbols;
+    for (const x of SYMS) { const ts = [], ms = cm0[x.sym] && cm0[x.sym].months || {}; for (const mo of new Set([new Date(w0 * 1e3).toISOString().slice(0, 7), cur])) { const e = ms[mo]; if (!e) continue; const f = await store.get('hub', monthPath(x.sym, mo, e.v), 8 << 20); if (f) for (const r of decode(f).rows) if (r.t >= w0 && r.t < w1) ts.push(r.t); } rowsBy[x.sym] = ts.sort((a, b) => a - b); }
+    chk = require('../src/hub/check').check(rowsBy, w0, w1, { now: w1 });
+  } catch (e) { console.log('checker failed: ' + (e && e.message || e)); }
+  const { gapHours } = require('../src/hub/check');
+  for (const x of SYMS) { const c = chk[x.sym]; if (!c || !out[x.sym]) continue; const R = out[x.sym]; R.status = c.status; R.missingMin = c.missing; R.lastCandle = new Date(c.last * 1e3).toISOString(); R.gapList = c.gaps.slice(-12).map(g => `${new Date(g.from * 1e3).toISOString().slice(5, 16)}Z +${g.min}m`); R.gapHours = gapHours(c.gaps).slice(-200); }
+  for (const x of SYMS) if (!chk[x.sym] && prevRep[x.sym]) { const R = out[x.sym] = out[x.sym] || prevRep[x.sym]; R.status = R.status || '?'; }
+  if (Object.values(chk).some(c => c.status === 'GAPS') && rep.progress) rep.backlog = 1;
   // PROGRESS REPORT (per symbol): days received, candles stored, gaps left. Symbols not reached keep their previous record.
-  let prevRep = {}; try { const b = await store.get('hub-raw', 'state/PROGRESS.json'); if (b) prevRep = JSON.parse(b.toString('utf8')).symbols || {}; } catch (e) {}
   const cm = (await loaded[0][1].candidate()).symbols, rows = [];
   for (const x of SYMS) {
     const R = out[x.sym] || prevRep[x.sym] || { months: {}, ticks: {} }, ms = R.months || {}, sum = f => Object.values(ms).reduce((a, m) => a + (m[f] || 0), 0);
     const stored = Object.values((cm[x.sym] && cm[x.sym].months) || {}).reduce((a, m) => a + (m.rows || 0), 0);
     R.official = sum('official'); R.provisional = sum('prov'); R.gaps = sum('gaps'); R.candles = stored; R.sym = x.sym; R.fresh = !!out[x.sym]; out[x.sym] = R; rows.push(R);
   }
-  const line = r => `${r.sym.padEnd(7)} official=${String(r.official).padStart(3)}d prov=${String(r.provisional).padStart(3)}d candles=${String(r.candles).padStart(8)} gaps=${String(r.gaps).padStart(3)}d tickHoursLeft=${(r.ticks && r.ticks.left) || 0}${r.fresh ? '' : ' (previous run)'}`;
+  const line = r => `${r.sym.padEnd(7)} official=${String(r.official).padStart(3)}d prov=${String(r.provisional).padStart(3)}d candles=${String(r.candles).padStart(8)} gaps=${String(r.gaps).padStart(3)}d check=${r.status || '?'} missingMin=${r.missingMin === undefined ? '?' : r.missingMin} tickHoursLeft=${(r.ticks && r.ticks.left) || 0}${r.fresh ? '' : ' (previous run)'}`;
   console.log('PROGRESS\n' + rows.map(line).join('\n'));
   try { await store.put('hub-raw', 'state/PROGRESS.json', Buffer.from(JSON.stringify({ at: new Date().toISOString(), symbols: out })), { upsert: true }); } catch (e) { console.log('progress not saved: ' + e.message); }
-  if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, '### Candle Hub progress\n| symbol | official days | provisional days | candles | gap days | tick hours left |\n|---|---|---|---|---|---|\n' + rows.map(r => `| ${r.sym} | ${r.official} | ${r.provisional} | ${r.candles} | ${r.gaps} | ${(r.ticks && r.ticks.left) || 0}${r.fresh ? '' : ' (prev)'} |`).join('\n') + '\n');
+  if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, '### Candle Hub progress\n| symbol | official days | provisional days | candles | gap days | check | missing minutes | open gaps | tick hours left |\n|---|---|---|---|---|---|---|---|---|\n' + rows.map(r => `| ${r.sym} | ${r.official} | ${r.provisional} | ${r.candles} | ${r.gaps} | ${r.status || '?'} | ${r.missingMin === undefined ? '?' : r.missingMin} | ${(r.gapList || []).join('<br>')} | ${(r.ticks && r.ticks.left) || 0}${r.fresh ? '' : ' (prev)'} |`).join('\n') + '\n');
   if (rep.backlog && process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, 'backlog=true\n');
   console.log(`refresh done: ${JSON.stringify(rep)}`);
 })().catch(e => fail((e && e.message) || e));

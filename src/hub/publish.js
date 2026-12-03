@@ -65,14 +65,17 @@ class Publisher {
   // Month = official M1 for every day whose official file is stored + PROVISIONAL rows (tick-derived, run code 1) for days that have no official file yet.
   // prov: Map(date -> sorted rows). A day with neither is "missing" (hole until data exists). Official always wins: a day with an official file never takes provisional rows,
   // so publishing the same month after the official file appears replaces the provisional minutes (new immutable version). Complete = every day official.
-  async buildPartial(month, prov, ref0) {
-    const [y, m] = month.split('-').map(Number), n = new Date(Date.UTC(y, m, 0)).getUTCDate(), rows = [], srcs = [], missing = [], provDays = []; let official = 0, lastOfficialClose = ref0 || 0, rejected = [];
+  async buildPartial(month, prov, ref0, fill) {
+    const [y, m] = month.split('-').map(Number), n = new Date(Date.UTC(y, m, 0)).getUTCDate(), rows = [], srcs = [], missing = [], provDays = []; let official = 0, filled = 0, lastOfficialClose = ref0 || 0, rejected = [];
     for (let day = 1; day <= n; day++) {
       const d = `${month}-${String(day).padStart(2, '0')}`; if (new Date(d + 'T00:00:00Z').getUTCDay() === 6) continue;
       const st = this.state.days[d];
       if (st && st.kind === 'ok') {
         const b = await this.s.get('hub-raw', st.name);
-        if (b && sha256(b) === st.sha && validateDay(b, y, m, day).ok) { official++; for (const k of parseDay(lzmaDecode(b), Date.UTC(y, m - 1, day) / 1e3)) { if (this.dropFiller && isFiller(k)) continue; rows.push(k); srcs.push(0); lastOfficialClose = k.c; } continue; }
+        if (b && sha256(b) === st.sha && validateDay(b, y, m, day).ok) { official++; const dr = [], ds = []; for (const k of parseDay(lzmaDecode(b), Date.UTC(y, m - 1, day) / 1e3)) { if (this.dropFiller && isFiller(k)) continue; dr.push(k); ds.push(0); lastOfficialClose = k.c; }
+          const fr = fill && fill.get(d);   // self-repair: minutes that the official file lacks are filled from ticks (marked provisional); every official minute stays untouched
+          if (fr && fr.length) { const have = new Set(dr.map(k => k.t)), add = fr.filter(k => !have.has(k.t) && Math.abs(k.o / (lastOfficialClose || k.o) - 1) < 0.03); if (add.length) { const all = dr.map((k, i) => [k, 0]).concat(add.map(k => [k, 1])).sort((a, b) => a[0].t - b[0].t); dr.length = 0; ds.length = 0; for (const [k, sc] of all) { dr.push(k); ds.push(sc); } filled += add.length; } }
+          for (let i = 0; i < dr.length; i++) { rows.push(dr[i]); srcs.push(ds[i]); } continue; }
         this.state.days[d] = { kind: 'fail' };
       } else if (st && st.kind === 'none' && this.since && d < this.since) continue;
       const pr = prov && prov.get(d);
@@ -82,7 +85,7 @@ class Publisher {
     await this.save();
     for (let i = 1; i < rows.length; i++) if (rows[i].t <= rows[i - 1].t) throw new Error('month rows not strictly increasing at ' + rows[i].t);
     const runs = require('./provisional').toRuns(srcs), bytes = encode(rows, this.digits, 1, runs);
-    return { complete: !missing.length && !provDays.length, missing, provDays, rejected, bytes, rows: rows.length, official, lastOfficialClose, firstMin: rows.length ? (rows[0].t - EPOCH) / 60 : 0, lastMin: rows.length ? (rows[rows.length - 1].t - EPOCH) / 60 : 0 };
+    return { complete: !missing.length && !provDays.length && !filled, filled, missing, provDays, rejected, bytes, rows: rows.length, official, lastOfficialClose, firstMin: rows.length ? (rows[0].t - EPOCH) / 60 : 0, lastMin: rows.length ? (rows[rows.length - 1].t - EPOCH) / 60 : 0 };
   }
   async candidate() { const h = this._sh; if (!h._cand) { const b = await this.s.get('hub-raw', CAND); h._cand = b ? parse(b) : { schema: 1, seq: 1, generated: new Date(0).toISOString(), symbols: {} }; } return h._cand; }   // read ONCE per run: never re-read what this run just wrote
   // Upload a built month as a new immutable version (skipped when identical to the current one) and record it in the candidate manifest.
