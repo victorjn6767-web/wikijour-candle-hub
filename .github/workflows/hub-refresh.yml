@@ -5,6 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       only: { description: 'Optional comma list of symbols (default: all 20)', default: '' }
+      depth: { description: 'Internal: how many refresh/sign hops this chain already made (the chain stops at MAX_CHAIN; the 30-min cron starts the next one)', default: '0' }
 permissions:
   contents: read
   actions: write
@@ -36,14 +37,21 @@ jobs:
           ONLY_SYMS: ${{ inputs.only }}
       - name: sign when something changed
         if: always() && steps.r.outputs.changed == 'true'
-        run: gh workflow run hub-sign.yml --ref "$REF" -f chain="$CHAIN"
+        run: |
+          case "$DEPTH" in ''|*[!0-9]*) DEPTH=0;; esac
+          gh workflow run hub-sign.yml --ref "$REF" -f chain="$CHAIN" -f depth="$((DEPTH + 1))"
         env:
           GH_TOKEN: ${{ github.token }}
           REF: ${{ github.ref_name }}
           CHAIN: ${{ steps.r.outputs.backlog }}
-      - name: continue immediately while a backlog remains (no sign pending)
+          DEPTH: ${{ inputs.depth }}
+      - name: continue while a backlog remains (no sign pending), at most MAX_CHAIN hops
         if: always() && steps.r.outputs.changed != 'true' && steps.r.outputs.backlog == 'true'
-        run: sleep 60 && gh workflow run hub-refresh.yml --ref "$REF"
+        run: |
+          case "$DEPTH" in ''|*[!0-9]*) DEPTH=0;; esac
+          if [ "$DEPTH" -lt "$MAX_CHAIN" ]; then sleep 60 && gh workflow run hub-refresh.yml --ref "$REF" -f depth="$((DEPTH + 1))"; else echo "chain limit reached ($MAX_CHAIN): the next scheduled refresh continues"; fi
         env:
           GH_TOKEN: ${{ github.token }}
           REF: ${{ github.ref_name }}
+          DEPTH: ${{ inputs.depth }}
+          MAX_CHAIN: '2'

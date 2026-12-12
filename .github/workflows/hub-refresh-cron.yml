@@ -14,6 +14,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - run: gh workflow run hub-refresh.yml -R "${{ github.repository }}" --ref stage1-hub-storage
+      - name: dispatch hub-refresh unless a refresh or sign is already running or queued
+        run: |
+          cnt() { gh run list -R "$REPO" -w "$1" -s "$2" -L 20 --json databaseId --jq length 2>/dev/null || echo 0; }
+          busy=$(( $(cnt hub-refresh.yml in_progress) + $(cnt hub-refresh.yml queued) + $(cnt hub-sign.yml in_progress) + $(cnt hub-sign.yml queued) ))
+          if [ "$busy" -gt 0 ]; then echo "skip: $busy refresh/sign run(s) active or queued"; else gh workflow run hub-refresh.yml -R "$REPO" --ref stage1-hub-storage; fi
         env:
           GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}

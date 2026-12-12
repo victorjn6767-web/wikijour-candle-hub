@@ -6,6 +6,8 @@ on:
   workflow_dispatch:
     inputs:
       chain: { description: 'true = start the next refresh after signing (backlog remains)', default: '' }
+      depth: { description: 'Internal: hops already made in this refresh/sign chain (stops at MAX_CHAIN)', default: '0' }
+      full: { description: 'true = download and verify EVERY month file (full integrity sweep)', default: '' }
 permissions:
   contents: read
   actions: write
@@ -31,9 +33,14 @@ jobs:
           HUB_WRITER_EMAIL: ${{ secrets.HUB_WRITER_EMAIL }}
           HUB_WRITER_PASSWORD: ${{ secrets.HUB_WRITER_PASSWORD }}
           HUB_SIGNING_KEY: ${{ secrets.HUB_SIGNING_KEY }}
-      - name: next refresh (only when the refresh reported a backlog)
+          HUB_VERIFY_ALL: ${{ inputs.full == 'true' && '1' || '' }}
+      - name: next refresh (only when the refresh reported a backlog, at most MAX_CHAIN hops)
         if: inputs.chain == 'true'
-        run: sleep 30 && gh workflow run hub-refresh.yml --ref "$REF"
+        run: |
+          case "$DEPTH" in ''|*[!0-9]*) DEPTH=0;; esac
+          if [ "$DEPTH" -lt "$MAX_CHAIN" ]; then sleep 30 && gh workflow run hub-refresh.yml --ref "$REF" -f depth="$DEPTH"; else echo "chain limit reached ($MAX_CHAIN): the next scheduled refresh continues"; fi
         env:
           GH_TOKEN: ${{ github.token }}
           REF: ${{ github.ref_name }}
+          DEPTH: ${{ inputs.depth }}
+          MAX_CHAIN: '2'

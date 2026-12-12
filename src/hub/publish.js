@@ -118,10 +118,10 @@ async function finalize({ store, privatePem, now = () => new Date() }) {
   return { seq };
 }
 // Keep the two newest versions of each month file; the manifest only ever points at the newest.
-async function gc({ store, manifestBytes }) {
+async function gc({ store, manifestBytes, lists }) {   // lists: optional per-symbol directory listings the caller already fetched this run
   const m = parse(manifestBytes); let deleted = 0;
   for (const [sym, s] of Object.entries(m.symbols)) {
-    const files = await store.list('hub', `fx/${sym}`);
+    const files = (lists && lists[sym]) || await store.list('hub', `fx/${sym}`);
     for (const f of files) { const mm = /^(\d{4}-\d{2})\.v(\d+)\.m1\.gz$/.exec(f.name); if (!mm) continue; const cur = s.months[mm[1]]; if (cur && +mm[2] < cur.v - 1) { await store.del('hub', `fx/${sym}/${f.name}`); deleted++; } }
   }
   return { deleted };
