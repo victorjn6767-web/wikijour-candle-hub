@@ -11,7 +11,7 @@ function assertHubUrl(url, expectedHost) {
 class Store {
   // opts: { url, expectedHost, anonKey, email, password, fetch }
   constructor(o) {
-    this.base = assertHubUrl(o.url, o.expectedHost); this.anon = o.anonKey; this.email = o.email; this.password = o.password; this.fetch = o.fetch || fetch; this.token = null;
+    this.base = assertHubUrl(o.url, o.expectedHost); this.anon = o.anonKey; this.email = o.email; this.password = o.password; this.fetch = o.fetch || fetch; this.token = null; this.mem = new Map();
     for (const k of ['anon', 'email', 'password']) Object.defineProperty(this, k, { enumerable: false, value: this[k], writable: true }); // keep secrets out of inspect/JSON
   }
   scrub(s) { let t = String(s); for (const v of [this.token, this.anon, this.password]) if (v && v.length >= 4) t = t.split(v).join('***'); return t; }
@@ -41,6 +41,9 @@ class Store {
     const len = +(r.headers.get('content-length') || 0); if (len > maxBytes) { await r.arrayBuffer().catch(() => {}); throw new HubError('object too large', 0); }
     const b = Buffer.from(await r.arrayBuffer()); if (b.length > maxBytes) throw new HubError('object too large', 0); return b;
   }
+  // Immutable objects only (versioned month files fx/SYM/YYYY-MM.vN.m1.gz, content-addressed raw days): kept in memory for the life of this process so one run never downloads the same bytes twice.
+  async getImm(bucket, path, maxBytes) { const k = bucket + '/' + path, c = this.mem.get(k); if (c) return c; const b = await this.get(bucket, path, maxBytes); if (b) this.mem.set(k, b); return b; }
+  remember(bucket, path, bytes) { this.mem.set(bucket + '/' + path, bytes); }
   async del(bucket, path) { const r = await this.req('DELETE', `${this.base}/storage/v1/object/${bucket}/${enc(path)}`); if (!r.ok) await this.fail(r, `delete ${bucket}/${path}`); await r.arrayBuffer(); return true; }
   async list(bucket, prefix) {
     const r = await this.req('POST', `${this.base}/storage/v1/object/list/${bucket}`, { headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prefix, limit: 1000 }) });
