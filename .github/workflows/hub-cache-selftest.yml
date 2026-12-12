@@ -36,13 +36,16 @@ jobs:
           restore-keys: hubtest-v1-
       - name: optionally damage the restored files
         if: inputs.damage == 'true'
-        run: for f in "$RUNNER_TEMP"/hub-imm/*; do [ -f "$f" ] && printf 'damaged' > "$f"; done; ls "$RUNNER_TEMP/hub-imm" | wc -l
+        run: |
+          for f in "$RUNNER_TEMP"/hub-imm/*; do [ -f "$f" ] && printf 'damaged' > "$f"; done
+          echo "damaged files=$(ls "$RUNNER_TEMP/hub-imm" | wc -l)"
       - name: check (all 920 immutable files through Store.getImm)
         run: node test/cache-selftest.js | tee "$RUNNER_TEMP/result.txt"
         env:
           HUB_CACHE_DIR: ${{ runner.temp }}/hub-imm
       - name: cache size on disk
-        run: du -sk "$RUNNER_TEMP/hub-imm" | cut -f1 | sed 's/^/cache dir KB: /'
+        run: |
+          echo "cache dir KB=$(du -sk "$RUNNER_TEMP/hub-imm" | cut -f1)"
       - name: save immutable-file cache (only when the exact key was not restored)
         if: always() && steps.cr.outputs.cache-hit != 'true'
         continue-on-error: true
