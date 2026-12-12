@@ -11,7 +11,7 @@ function assertHubUrl(url, expectedHost) {
 class Store {
   // opts: { url, expectedHost, anonKey, email, password, fetch }
   constructor(o) {
-    this.base = assertHubUrl(o.url, o.expectedHost); this.anon = o.anonKey; this.email = o.email; this.password = o.password; this.fetch = o.fetch || fetch; this.token = null; this.mem = new Map(); this.cacheDir = o.cacheDir || process.env.HUB_CACHE_DIR || '';
+    this.base = assertHubUrl(o.url, o.expectedHost); this.anon = o.anonKey; this.email = o.email; this.password = o.password; this.fetch = o.fetch || fetch; this.token = null; this.mem = new Map(); this.cacheDir = o.cacheDir || process.env.HUB_CACHE_DIR || ''; this.cs = { mem: 0, disk: 0, miss: 0, dropped: 0, dlBytes: 0 };
     for (const k of ['anon', 'email', 'password']) Object.defineProperty(this, k, { enumerable: false, value: this[k], writable: true }); // keep secrets out of inspect/JSON
   }
   scrub(s) { let t = String(s); for (const v of [this.token, this.anon, this.password]) if (v && v.length >= 4) t = t.split(v).join('***'); return t; }
@@ -46,15 +46,18 @@ class Store {
   // A cached copy is only trusted when it matches expectSha (callers pass the sha256 they already know); otherwise it is dropped and downloaded again.
   async getImm(bucket, path, maxBytes, expectSha) {
     const k = bucket + '/' + path, ok = b => b && (!expectSha || require('crypto').createHash('sha256').update(b).digest('hex') === expectSha), m = this.mem.get(k);
-    if (ok(m)) return m; this.mem.delete(k);
+    if (ok(m)) { this.cs.mem++; return m; } this.mem.delete(k);
     const f = this._df(bucket, path), fs = f && require('fs');
-    if (f) { try { const b = fs.readFileSync(f); if (expectSha && ok(b)) { this.mem.set(k, b); return b; } fs.unlinkSync(f); } catch (e) { /* miss */ } }   // no expectSha: a disk copy is not trusted (nothing to check it against)
-    const b = await this.get(bucket, path, maxBytes); if (!b) return b; this.mem.set(k, b); if (ok(b)) this._disk(bucket, path, b);
+    if (f) { try { const b = fs.readFileSync(f); if (expectSha && ok(b)) { this.mem.set(k, b); this.cs.disk++; const n = new Date(); try { fs.utimesSync(f, n, n); } catch (e) { /* touch is best effort */ } return b; } this.cs.dropped++; fs.unlinkSync(f); } catch (e) { /* miss */ } }   // no expectSha: a disk copy is not trusted (nothing to check it against)
+    const b = await this.get(bucket, path, maxBytes); if (!b) return b; this.cs.miss++; this.cs.dlBytes += b.length; this.mem.set(k, b); if (ok(b)) this._disk(bucket, path, b);
     return b;
   }
   remember(bucket, path, bytes) { this.mem.set(bucket + '/' + path, bytes); this._disk(bucket, path, bytes); }
   _disk(bucket, path, b) { const f = this._df(bucket, path); if (!f) return; try { const fs = require('fs'); fs.mkdirSync(this.cacheDir, { recursive: true }); const t = f + '.' + process.pid + '.tmp'; fs.writeFileSync(t, b); fs.renameSync(t, f); } catch (e) { /* best effort */ } }
   _df(bucket, path) { const immutable = (bucket === 'hub' && /^fx\/[^/]+\/[\d-]+\.v\d+\.m1\.gz$/.test(path)) || (bucket === 'hub-raw' && /^raw\//.test(path)); return this.cacheDir && immutable ? require('path').join(this.cacheDir, require('crypto').createHash('sha256').update(bucket + '/' + path).digest('hex')) : null; }
+  // Disk cache housekeeping: files not used (touched) for maxAgeMs are removed, so the cache cannot grow without bound. Only cache copies are removed, never anything in Supabase.
+  cacheInfo() { const fs = require('fs'), path = require('path'); let files = 0, bytes = 0; try { for (const f of fs.readdirSync(this.cacheDir)) { if (f.endsWith('.tmp')) continue; files++; bytes += fs.statSync(path.join(this.cacheDir, f)).size; } } catch (e) { /* no cache dir */ } return { files, bytes }; }
+  pruneCache(maxAgeMs) { const fs = require('fs'), path = require('path'); let removed = 0; if (!this.cacheDir) return removed; try { for (const f of fs.readdirSync(this.cacheDir)) { const q = path.join(this.cacheDir, f); try { if (f.endsWith('.tmp') || Date.now() - fs.statSync(q).mtimeMs > maxAgeMs) { fs.unlinkSync(q); removed++; } } catch (e) { /* ignore */ } } } catch (e) { /* no cache dir */ } return removed; }
   async del(bucket, path) { const r = await this.req('DELETE', `${this.base}/storage/v1/object/${bucket}/${enc(path)}`); if (!r.ok) await this.fail(r, `delete ${bucket}/${path}`); await r.arrayBuffer(); return true; }
   async list(bucket, prefix) {
     const r = await this.req('POST', `${this.base}/storage/v1/object/list/${bucket}`, { headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prefix, limit: 1000 }) });

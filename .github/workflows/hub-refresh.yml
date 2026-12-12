@@ -24,10 +24,23 @@ jobs:
         with: { node-version: 22 }
       - name: guard (code only, no data, no secret-like strings)
         run: node scripts/guard.js
+      - name: cache day key
+        id: day
+        run: echo "d=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+      # Optimisation only (verified raw days / month files, immutable, each re-checked against its SHA-256 before use). One new cache entry per UTC day at most; a miss or a failure here changes nothing but the number of downloads.
+      - name: restore immutable-file cache
+        id: cr
+        continue-on-error: true
+        uses: actions/cache/restore@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+        with:
+          path: ${{ runner.temp }}/hub-imm
+          key: hub-imm-v1-${{ steps.day.outputs.d }}
+          restore-keys: hub-imm-v1-
       - name: refresh
         id: r
         run: node scripts/hub-refresh.js
         env:
+          HUB_CACHE_DIR: ${{ runner.temp }}/hub-imm
           HUB_URL: ${{ vars.HUB_URL }}
           HUB_HOST: ${{ vars.HUB_HOST }}
           HUB_ANON_KEY: ${{ vars.HUB_ANON_KEY }}
@@ -35,6 +48,20 @@ jobs:
           HUB_WRITER_PASSWORD: ${{ secrets.HUB_WRITER_PASSWORD }}
           DK_PROXY_URL: ${{ secrets.DK_PROXY_URL }}
           ONLY_SYMS: ${{ inputs.only }}
+      - name: save immutable-file cache (first run of the UTC day only)
+        if: always() && steps.cr.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+        with:
+          path: ${{ runner.temp }}/hub-imm
+          key: hub-imm-v1-${{ steps.day.outputs.d }}
+      - name: cache housekeeping (keeps the newest 3 of our entries, warns near the 10 GB limit)
+        if: always()
+        continue-on-error: true
+        run: node scripts/hub-cache-maint.js
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
       - name: sign when something changed
         if: always() && steps.r.outputs.changed == 'true'
         run: |

@@ -1,0 +1,61 @@
+name: hub-cache-selftest
+# Proves, on real GitHub runners, that the Actions cache used by hub-refresh survives between independent runs and that bad/missing caches fall back to downloading.
+# Uses an IN-PROCESS simulated Supabase and synthetic data: no Supabase project, no secrets, no environment. Cache keys use their own prefix (hubtest-v1-).
+on:
+  push:
+    branches: [prep/egress-disk-cache]
+    paths: ['.github/workflows/hub-cache-selftest.yml', 'test/cache-selftest.js']
+  workflow_dispatch:
+    inputs:
+      damage: { description: 'true = overwrite every restored cache file with garbage before the check (must be detected and healed)', default: 'false' }
+      nocache: { description: 'true = skip the restore (simulates an expired/deleted cache)', default: 'false' }
+      cleanup: { description: 'true = delete all hubtest-v1- caches at the end', default: 'false' }
+permissions:
+  contents: read
+  actions: write
+jobs:
+  selftest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version: 22 }
+      - name: cache day key
+        id: day
+        run: echo "d=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+      - name: restore immutable-file cache
+        id: cr
+        if: inputs.nocache != 'true'
+        continue-on-error: true
+        uses: actions/cache/restore@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+        with:
+          path: ${{ runner.temp }}/hub-imm
+          key: hubtest-v1-${{ steps.day.outputs.d }}
+          restore-keys: hubtest-v1-
+      - name: optionally damage the restored files
+        if: inputs.damage == 'true'
+        run: for f in "$RUNNER_TEMP"/hub-imm/*; do [ -f "$f" ] && printf 'damaged' > "$f"; done; ls "$RUNNER_TEMP/hub-imm" | wc -l
+      - name: check (all 920 immutable files through Store.getImm)
+        run: node test/cache-selftest.js | tee "$RUNNER_TEMP/result.txt"
+        env:
+          HUB_CACHE_DIR: ${{ runner.temp }}/hub-imm
+      - name: cache size on disk
+        run: du -sk "$RUNNER_TEMP/hub-imm" | cut -f1 | sed 's/^/cache dir KB: /'
+      - name: save immutable-file cache (only when the exact key was not restored)
+        if: always() && steps.cr.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+        with:
+          path: ${{ runner.temp }}/hub-imm
+          key: hubtest-v1-${{ steps.day.outputs.d }}
+      - name: cache housekeeping
+        if: always()
+        continue-on-error: true
+        run: node scripts/hub-cache-maint.js
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          CACHE_PREFIX: hubtest-v1-
+          CACHE_KEEP: ${{ inputs.cleanup == 'true' && '0' || '3' }}

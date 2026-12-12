@@ -93,5 +93,10 @@ const isDue = d => d <= TODAY && new Date(d + 'T00:00:00Z').getUTCDay() !== 6;
   try { await store.put('hub-raw', 'state/PROGRESS.json', Buffer.from(JSON.stringify({ at: new Date().toISOString(), symbols: out })), { upsert: true }); } catch (e) { console.log('progress not saved: ' + e.message); }
   if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, '### Candle Hub progress\n| symbol | official days | provisional days | candles | gap days | check | missing minutes | open gaps | tick hours left |\n|---|---|---|---|---|---|---|---|---|\n' + rows.map(r => `| ${r.sym} | ${r.official} | ${r.provisional} | ${r.candles} | ${r.gaps} | ${r.status || '?'} | ${r.missingMin === undefined ? '?' : r.missingMin} | ${(r.gapList || []).join('<br>')} | ${(r.ticks && r.ticks.left) || 0}${r.fresh ? '' : ' (prev)'} |`).join('\n') + '\n');
   if (rep.backlog && process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, 'backlog=true\n');
+  if (store.cacheDir) {                                                                // opt-in disk cache: drop copies unused for 3 days, report what the cache did (measured, not estimated)
+    const removed = store.pruneCache(3 * 86400e3), ci = store.cacheInfo(), ru = process.resourceUsage(), c = store.cs;
+    const line = `cache: memHits=${c.mem} diskHits=${c.disk} downloads=${c.miss} downloadedKB=${Math.round(c.dlBytes / 1024)} droppedBad=${c.dropped} pruned=${removed} files=${ci.files} sizeKB=${Math.round(ci.bytes / 1024)} cpuMs=${Math.round((ru.userCPUTime + ru.systemCPUTime) / 1000)} maxRssMB=${Math.round(ru.maxRSS / 1024)}`;
+    console.log(line); if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, '\n`' + line + '`\n');
+  }
   console.log(`refresh done: ${JSON.stringify(rep)}`);
 })().catch(e => fail((e && e.message) || e));
