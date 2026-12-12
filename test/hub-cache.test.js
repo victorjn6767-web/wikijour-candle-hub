@@ -31,3 +31,20 @@ test('sign full sweep downloads every month file from Supabase even when HUB_CAC
   M.log.length = 0; r = await run(S('hub-sign.js'), Object.assign({}, env, { HUB_VERIFY_ALL: '1' }));
   assert.strictEqual(r.code, 1, 'full verification judges the bytes in Supabase, not a local copy: ' + r.out); assert.ok(M.log.some(l => l.op === 'SELECT' && /^fx\//.test(l.name)), 'it downloaded the month file from Supabase');
 });
+test('candle data identical with and without the cache: same month-file bytes, same decoded candles (count, order, prices)', async () => {
+  const http = require('http'), cp = require('child_process'), { GOOD } = require('./helpers'), { decode } = require('../src/wjm1'), crypto = require('crypto');
+  const lz = b => cp.spawnSync('xz', ['--format=lzma', '-zc'], { input: b }).stdout;
+  const tk = l => { const b = Buffer.alloc(l.length * 20); l.forEach(([ms, bid, vol], i) => { b.writeUInt32BE(ms, i * 20); b.writeUInt32BE(bid + 2, i * 20 + 4); b.writeUInt32BE(bid, i * 20 + 8); b.writeFloatBE(1, i * 20 + 12); b.writeFloatBE(vol, i * 20 + 16); }); return b; };
+  const srv = http.createServer((req, res) => { const p = req.url.split('?')[0].split('/'), mo = +p[4] + 1, day = +p[5], f = p[6];
+    if (f.endsWith('_ticks.bi5')) { res.writeHead(200); return res.end(lz(tk([[1000, 3900500, 1], [30000, 3900700, 2], [61000, 3900600, 1]]))); }
+    if (mo === 11 && day >= 4) { res.writeHead(404); return res.end(); } res.writeHead(200); res.end(GOOD); });
+  await new Promise(r => srv.listen(0, '127.0.0.1', r)); test.after(() => srv.close());
+  const S = path.join(ROOT, 'scripts', 'hub-refresh.js'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hubc3-'));
+  async function world(cacheDir, runs) { const M = await mock().start(); M.addUser('w@x', 'writer-pass-9f3a', 'hub_writer');
+    const env = { HUB_URL: M.url, HUB_HOST: M.host, HUB_ANON_KEY: M.anon, HUB_ALLOW_LOOPBACK: '1', NA_RETRY_MIN: '0', HUB_WRITER_EMAIL: 'w@x', HUB_WRITER_PASSWORD: 'writer-pass-9f3a', DK_BASE: `http://127.0.0.1:${srv.address().port}/datafeed`, DK_WAIT_MS: '1', DK_DIRECT_TRIES: '1', ONLY_SYMS: 'XAUUSD', DK_NOW: '2026-11-05T10:20:00Z' };
+    if (cacheDir) env.HUB_CACHE_DIR = cacheDir; for (let i = 0; i < runs; i++) { const r = await run(S, env); assert.strictEqual(r.code, 0, r.out); }
+    const out = {}; for (const [k, v] of M.buckets.hub) if (/^fx\//.test(k)) { const d = decode(v); out[k] = { sha: crypto.createHash('sha256').update(v).digest('hex'), n: d.rows.length, first: d.rows[0], last: d.rows[d.rows.length - 1], ts: d.rows.map(r => r.t).every((t, i, a) => !i || t > a[i - 1]) }; } await M.stop(); return out; }
+  const plain = await world('', 2), cached = await world(dir, 2);                 // cached world: second run reads everything from the disk cache
+  assert.ok(Object.keys(plain).length >= 1); assert.deepStrictEqual(cached, plain);
+  for (const v of Object.values(plain)) assert.ok(v.ts && v.n > 0);
+});
