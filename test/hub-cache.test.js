@@ -48,3 +48,41 @@ test('candle data identical with and without the cache: same month-file bytes, s
   assert.ok(Object.keys(plain).length >= 1); assert.deepStrictEqual(cached, plain);
   for (const v of Object.values(plain)) assert.ok(v.ts && v.n > 0);
 });
+
+// ---- cache safety: only final data, validated against the CURRENT Supabase listing, never stale ----
+async function cacheWorld(now) {
+  const http = require('http'), cp = require('child_process'), { GOOD } = require('./helpers');
+  const lz = b => cp.spawnSync('xz', ['--format=lzma', '-zc'], { input: b }).stdout;
+  const tk = l => { const b = Buffer.alloc(l.length * 20); l.forEach(([ms, bid, vol], i) => { b.writeUInt32BE(ms, i * 20); b.writeUInt32BE(bid + 2, i * 20 + 4); b.writeUInt32BE(bid, i * 20 + 8); b.writeFloatBE(1, i * 20 + 12); b.writeFloatBE(vol, i * 20 + 16); }); return b; };
+  const srv = http.createServer((req, res) => { const p = req.url.split('?')[0].split('/'), mo = +p[4] + 1, day = +p[5], f = p[6];
+    if (f.endsWith('_ticks.bi5')) { res.writeHead(200); return res.end(lz(tk([[1000, 3900500, 1], [30000, 3900700, 2], [61000, 3900600, 1]]))); }
+    if (mo === 11 && day >= 4) { res.writeHead(404); return res.end(); } res.writeHead(200); res.end(GOOD); });
+  await new Promise(r => srv.listen(0, '127.0.0.1', r)); const M = await mock().start(); test.after(() => { srv.close(); M.stop(); }); M.addUser('w@x', 'writer-pass-9f3a', 'hub_writer');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hubc4-')), S = path.join(ROOT, 'scripts', 'hub-refresh.js');
+  const env = { HUB_URL: M.url, HUB_HOST: M.host, HUB_ANON_KEY: M.anon, HUB_ALLOW_LOOPBACK: '1', NA_RETRY_MIN: '0', HUB_WRITER_EMAIL: 'w@x', HUB_WRITER_PASSWORD: 'writer-pass-9f3a', DK_BASE: `http://127.0.0.1:${srv.address().port}/datafeed`, DK_WAIT_MS: '1', DK_DIRECT_TRIES: '1', ONLY_SYMS: 'XAUUSD', DK_NOW: now, HUB_CACHE_DIR: dir };
+  const go = async () => { M.log.length = 0; const r = await run(S, env); assert.strictEqual(r.code, 0, r.out); return r; };
+  const gets = () => M.log.filter(l => l.op === 'SELECT' && ((l.bucket === 'hub' && /^fx\//.test(l.name)) || (l.bucket === 'hub-raw' && /^raw\//.test(l.name)))).map(l => l.bucket + '/' + l.name);
+  return { M, dir, go, gets, env, S };
+}
+test('cache: final days and month files are served from the cache; days within 2 days of now are NEVER cached', async () => {
+  const W = await cacheWorld('2026-11-20T10:20:00Z'); await W.go(); await W.go();            // run 1 builds + lists, run 2 downloads+caches what has a fingerprint
+  await W.go(); assert.deepStrictEqual(W.gets(), [], 'run 3: everything final comes from the cache, nothing downloaded');
+  const V = await cacheWorld('2026-11-04T10:20:00Z'); await V.go(); await V.go(); await V.go();   // official days 11-01..11-03: 11-02 and 11-03 are inside the volatile window (>= 11-02)
+  const g = V.gets(); assert.ok(g.some(n => /raw\/XAUUSD\/2026\/11\/0[23]\./.test(n)), 'recent days are read from Supabase every run: ' + g.join(',')); assert.ok(!g.some(n => /raw\/XAUUSD\/2026\/11\/01\./.test(n)), 'older final day still cached');
+});
+test('cache: an object changed in Supabase (same name, same size, different bytes) is NEVER served from the old cached copy', async () => {
+  const W = await cacheWorld('2026-11-20T10:20:00Z'); await W.go(); await W.go(); await W.go();
+  const raw = [...W.M.buckets['hub-raw'].keys()].filter(k => /^raw\/XAUUSD\/2026\/11\/01\./.test(k)), name = raw[0], good = W.M.buckets['hub-raw'].get(name), bad = Buffer.from(good); bad[bad.length - 7] ^= 0xff;
+  W.M.buckets['hub-raw'].set(name, bad); W.M.upd['hub-raw/' + name] = 99999;                   // replaced remotely: same name, same size
+  await W.go(); assert.ok(W.gets().includes('hub-raw/' + name), 'the changed object was downloaded from Supabase, not taken from cache');
+  await W.go(); await W.go(); const mname = [...W.M.buckets.hub.keys()].filter(k => /^fx\//.test(k)).sort((a, b) => +a.match(/\.v(\d+)\./)[1] - +b.match(/\.v(\d+)\./)[1]).pop(), mg = W.M.buckets.hub.get(mname), mb = Buffer.from(mg); mb[mb.length - 9] ^= 0xff; W.M.buckets.hub.set(mname, mb); W.M.upd['hub/' + mname] = 99999;
+  await W.go().catch(() => null); assert.ok(W.gets().includes('hub/' + mname), 'a changed month file was downloaded again too');
+});
+test('cache: deleted or damaged cache, or a listing without eTag, only means downloading again; month files come out identical', async () => {
+  const crypto = require('crypto'), { decode } = require('../src/wjm1'), sig = M => { const o = {}; for (const [k, v] of M.buckets.hub) if (/^fx\//.test(k)) { const d = decode(v); o[k] = [crypto.createHash('sha256').update(v).digest('hex'), d.rows.length, d.rows[0], d.rows[d.rows.length - 1]]; } return o; };
+  const W = await cacheWorld('2026-11-20T10:20:00Z'); await W.go(); await W.go(); await W.go(); const ref = sig(W.M);
+  fs.rmSync(W.dir, { recursive: true, force: true }); await W.go(); assert.ok(W.gets().length > 0, 'cache deleted: downloaded again');
+  for (const f of fs.readdirSync(W.dir)) fs.writeFileSync(path.join(W.dir, f), Buffer.from('garbage')); await W.go(); assert.ok(W.gets().length > 0, 'damaged cache: downloaded again');
+  fs.rmSync(W.dir, { recursive: true, force: true }); const P = await cacheWorld('2026-11-20T10:20:00Z'); delete P.env.HUB_CACHE_DIR; await P.go(); await P.go(); await P.go();   // same world without any cache
+  assert.deepStrictEqual(sig(W.M), ref, 'cache world stays identical after deletion and damage'); assert.deepStrictEqual(sig(P.M), ref, 'no-cache world gives the same bytes, same candles');
+});

@@ -1,4 +1,5 @@
 'use strict';
+const { Store } = require('./store');
 // Writer side (GitHub Actions). Raw day files are content-addressed and immutable; month files are immutable versions; the manifest is
 // built as a CANDIDATE by the upload job and only signed+published by the separate signing step.
 const { lzmaDecode, parseDay, validateDay } = require('../dukascopy');
@@ -9,15 +10,17 @@ const EPOCH = 946684800, CAND = 'candidate/manifest.json';
 const dayName = (sym, d, sha) => `raw/${sym}/${d.slice(0, 4)}/${d.slice(5, 7)}/${d.slice(8, 10)}.${sha.slice(0, 16)}.bi5`;
 // Closed-market filler: flat candle with no volume (Dukascopy pads closed hours so every day file has 1440 rows). Never a real minute.
 const isFiller = k => k.v === 0 && k.o === k.h && k.h === k.l && k.l === k.c;
+// Raw days that may still be revised are never served from the disk cache: today and the 2 days before it (UTC, run clock). Older official days are immutable (their object name contains the content hash).
+const volatileFrom = () => new Date((process.env.DK_NOW ? Date.parse(process.env.DK_NOW) : Date.now()) - 2 * 864e5).toISOString().slice(0, 10);
 class Publisher {
-  constructor({ store, sym, digits, shared, since, dropFiller }) { this.s = store; this.sym = sym; this.digits = digits; this.state = null; this.since = since || null; this.dropFiller = !!dropFiller; this._sh = shared || this; }   // `shared`: one holder for several symbols in the same run (one candidate manifest); since: first date the symbol exists (a stored 404 only counts before it)
+  constructor({ store, sym, digits, shared, since, dropFiller }) { this.s = store; this.sym = sym; this.digits = digits; this.state = null; this.fp = new Map(); this.since = since || null; this.dropFiller = !!dropFiller; this._sh = shared || this; }   // `shared`: one holder for several symbols in the same run (one candidate manifest); since: first date the symbol exists (a stored 404 only counts before it)
   async load() { const b = await this.s.get('hub-raw', `state/${this.sym}.json`); this.state = b ? JSON.parse(b.toString('utf8')) : { days: {} }; return this.state; }
   async save() { await this.s.put('hub-raw', `state/${this.sym}.json`, Buffer.from(JSON.stringify(this.state)), { upsert: true }); }
   // fetchDay(date) -> { kind:'ok', buf } | { kind:'none' } | { kind:'fail' }. Returns { fetched, skipped, failed }.
   async syncDays(dates, fetchDay) {
     if (!this.state) await this.load();
     const have = new Set(), seen = new Set();
-    for (const d of dates) { const pre = `raw/${this.sym}/${d.slice(0, 4)}/${d.slice(5, 7)}`; if (seen.has(pre)) continue; seen.add(pre); for (const o of await this.s.list('hub-raw', pre)) have.add(`${pre}/${o.name}`); }
+    for (const d of dates) { const pre = `raw/${this.sym}/${d.slice(0, 4)}/${d.slice(5, 7)}`; if (seen.has(pre)) continue; seen.add(pre); for (const o of await this.s.list('hub-raw', pre)) { have.add(`${pre}/${o.name}`); const fp = Store.fingerprint(o); if (fp) this.fp.set(`${pre}/${o.name}`, fp); } }
     const out = { fetched: 0, skipped: 0, failed: [] };
     for (const d of dates) {
       const st = this.state.days[d];
@@ -49,7 +52,7 @@ class Publisher {
       const d = `${month}-${String(day).padStart(2, '0')}`; if (new Date(d + 'T00:00:00Z').getUTCDay() === 6) continue;
       const st = this.state.days[d]; if (!st || (st.kind !== 'ok' && st.kind !== 'none')) { missing.push(d); continue; }
       if (st.kind === 'none') continue;
-      const b = this.s.getImm && this.s.cacheDir ? await this.s.getImm('hub-raw', st.name, undefined, st.sha) : await this.s.get('hub-raw', st.name);   // immutable, sha-checked: only when the opt-in disk cache (HUB_CACHE_DIR) is on; otherwise every run re-reads and re-checks the remote object as before
+      const b = this.s.getImm && this.s.cacheDir ? await this.s.getImm('hub-raw', st.name, undefined, st.sha, d < volatileFrom() ? this.fp.get(st.name) : null) : await this.s.get('hub-raw', st.name);   // immutable, sha-checked: only when the opt-in disk cache (HUB_CACHE_DIR) is on; otherwise every run re-reads and re-checks the remote object as before
       if (!b || sha256(b) !== st.sha || !validateDay(b, y, m, day).ok) { this.state.days[d] = { kind: 'fail' }; missing.push(d); continue; }
       let real = 0;
       for (const k of parseDay(lzmaDecode(b), Date.UTC(y, m - 1, day) / 1e3)) {
@@ -71,7 +74,7 @@ class Publisher {
       const d = `${month}-${String(day).padStart(2, '0')}`; if (new Date(d + 'T00:00:00Z').getUTCDay() === 6) continue;
       const st = this.state.days[d];
       if (st && st.kind === 'ok') {
-        const b = this.s.getImm && this.s.cacheDir ? await this.s.getImm('hub-raw', st.name, undefined, st.sha) : await this.s.get('hub-raw', st.name);   // immutable, sha-checked: only when the opt-in disk cache (HUB_CACHE_DIR) is on; otherwise every run re-reads and re-checks the remote object as before
+        const b = this.s.getImm && this.s.cacheDir ? await this.s.getImm('hub-raw', st.name, undefined, st.sha, d < volatileFrom() ? this.fp.get(st.name) : null) : await this.s.get('hub-raw', st.name);   // immutable, sha-checked: only when the opt-in disk cache (HUB_CACHE_DIR) is on; otherwise every run re-reads and re-checks the remote object as before
         if (b && sha256(b) === st.sha && validateDay(b, y, m, day).ok) { official++; const dr = [], ds = []; for (const k of parseDay(lzmaDecode(b), Date.UTC(y, m - 1, day) / 1e3)) { if (this.dropFiller && isFiller(k)) continue; dr.push(k); ds.push(0); lastOfficialClose = k.c; }
           const fr = fill && fill.get(d);   // self-repair: minutes that the official file lacks are filled from ticks (marked provisional); every official minute stays untouched
           if (fr && fr.length) { const have = new Set(dr.map(k => k.t)), add = fr.filter(k => !have.has(k.t) && Math.abs(k.o / (lastOfficialClose || k.o) - 1) < 0.03); if (add.length) { const all = dr.map((k, i) => [k, 0]).concat(add.map(k => [k, 1])).sort((a, b) => a[0].t - b[0].t); dr.length = 0; ds.length = 0; for (const [k, sc] of all) { dr.push(k); ds.push(sc); } filled += add.length; } }

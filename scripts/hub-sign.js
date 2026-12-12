@@ -17,7 +17,8 @@ const { finalize, gc } = require('../src/hub/publish'), { parse, monthPath } = r
   const rd = new HubReader({ read: (p, max) => store.get('hub', p, max), trusted });
   const m = await rd.manifest();                                                              // signature + structure of the manifest we just published
   // A full sweep (every month file downloaded and checked) runs on demand (HUB_VERIFY_ALL=1) and every HUB_FULL_EVERY-th manifest (default 48, about once a day at the usual cadence).
-  const every = +(process.env.HUB_FULL_EVERY || 48), full = process.env.HUB_VERIFY_ALL === '1' || !prev || (every > 0 && r.seq % every === 0);
+  const every = +(process.env.HUB_FULL_EVERY || 48), daily = process.env.HUB_FULL_DAILY === '1' && prev && String(prev.generated).slice(0, 10) < new Date().toISOString().slice(0, 10);   // optional (off by default): first sign of each UTC day is a full sweep
+  const full = process.env.HUB_VERIFY_ALL === '1' || !prev || daily || (every > 0 && r.seq % every === 0);
   const lists = {}; let verified = 0, kept = 0, why = {};
   for (const [sym, s] of Object.entries(m.symbols)) {
     const pm = prev && prev.symbols[sym] && prev.symbols[sym].months || {};

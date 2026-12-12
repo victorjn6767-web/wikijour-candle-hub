@@ -34,3 +34,9 @@ test('workflows: the refresh/sign chain is capped, cron skips while busy, sign h
   assert.match(sg, /-f depth="\$DEPTH"/); assert.match(rf, /-f depth="\$\(\(DEPTH \+ 1\)\)"/); assert.match(sg, /HUB_VERIFY_ALL/);
   assert.match(cr, /skip: \$busy/); for (const y of [rf, sg, cr]) for (const m of y.matchAll(/^\s+run: (.*)$/gm)) assert.ok(!/\$\{\{/.test(m[1]), 'expression inside run: ' + m[1]);
 });
+test('sign: HUB_FULL_DAILY=1 makes the first sign of a new UTC day a full sweep (off by default)', async () => {
+  const W = await world(); let r = await run(S('hub-upload.js'), W.base); assert.strictEqual(r.code, 0, r.out); r = await run(S('hub-sign.js'), W.sign); assert.strictEqual(r.code, 0, r.out);
+  r = await run(S('hub-sign.js'), Object.assign({}, W.sign, { HUB_FULL_DAILY: '1' })); assert.ok(!/full sweep/.test(r.out), 'same UTC day: no sweep');
+  const k = [...W.M.buckets.hub.keys()].find(x => x === 'manifest.json'), m = JSON.parse(W.M.buckets.hub.get(k).toString()); m.generated = '2026-01-01T00:00:00.000Z'; W.M.buckets.hub.set(k, Buffer.from(JSON.stringify(m)));
+  r = await run(S('hub-sign.js'), Object.assign({}, W.sign, { HUB_FULL_DAILY: '1' })); assert.match(r.out, /full sweep/, 'previous manifest from an earlier UTC day: full sweep');
+});

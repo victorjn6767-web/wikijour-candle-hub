@@ -12,7 +12,7 @@ const sha = b => crypto.createHash('sha256').update(b).digest('hex'), bytes = (s
     for (let m = 0; m < 2; m++) { const name = monthPath(sym, `2026-1${m + 1}`, 3 + m), b = bytes(name, 165000); M.buckets.hub.set(name, b); items.push(['hub', name, sha(b)]); } }
   const st = new Store({ url: M.url, expectedHost: M.host, anonKey: M.anon, email: 'w@x', password: 'writer-pass-9f3a', cacheDir: dir });
   const before = fs.existsSync(dir) ? fs.readdirSync(dir).length : 0, t0 = Date.now(), c0 = process.cpuUsage();
-  for (const [b, n, h] of items) { const got = await st.getImm(b, n, 8 << 20, h); if (!got || sha(got) !== h) throw new Error('bad bytes ' + n); }
+  for (const [b, n, h] of items) { const got = await st.getImm(b, n, 8 << 20, h, 'fp-' + h); if (!got || sha(got) !== h) throw new Error('bad bytes ' + n); }
   const cpu = process.cpuUsage(c0), ci = st.cacheInfo();
   console.log('RESULT ' + JSON.stringify({ items: items.length, cacheFilesBeforeRun: before, diskHits: st.cs.disk, downloads: st.cs.miss, droppedBad: st.cs.dropped, downloadedMB: +(st.cs.dlBytes / 2 ** 20).toFixed(2), cacheFiles: ci.files, cacheMB: +(ci.bytes / 2 ** 20).toFixed(2), ms: Date.now() - t0, cpuMs: Math.round((cpu.user + cpu.system) / 1000), maxRssMB: Math.round(process.resourceUsage().maxRSS / 1024) }));
   await M.stop(); process.exit(0);

@@ -5,7 +5,7 @@ const http = require('http'), crypto = require('crypto');
 const { allowed } = require('../src/hub/policies');
 const b64 = o => Buffer.from(typeof o === 'string' ? o : JSON.stringify(o)).toString('base64url');
 function mock() {
-  const S = { secret: crypto.randomBytes(16).toString('hex'), anon: null, users: {}, buckets: { hub: new Map(), 'hub-raw': new Map() }, log: [], failPuts: 0, prev: {}, stale: false, ttl: 3600, logins: 0 };
+  const S = { secret: crypto.randomBytes(16).toString('hex'), anon: null, users: {}, buckets: { hub: new Map(), 'hub-raw': new Map() }, upd: {}, tick: 0, log: [], failPuts: 0, prev: {}, stale: false, ttl: 3600, logins: 0 };
   const jwt = c => { const h = b64({ alg: 'HS256', typ: 'JWT' }), p = b64(c); return `${h}.${p}.${crypto.createHmac('sha256', S.secret).update(h + '.' + p).digest('base64url')}`; };
   const unjwt = t => { const [h, p, s] = String(t).split('.'); if (!s || crypto.createHmac('sha256', S.secret).update(h + '.' + p).digest('base64url') !== s) return null; const c = JSON.parse(Buffer.from(p, 'base64url')); return c.exp && c.exp < Date.now() / 1e3 ? 'expired' : c; };
   S.anon = jwt({ role: 'anon' });
@@ -32,7 +32,7 @@ function mock() {
       if (!B) return deny('?', 'bucket not found');
       if (kind === 'list') {
         const prefix = JSON.parse(body).prefix || ''; const out = [];
-        for (const [n, v] of B) { if (n.startsWith(prefix + '/') && !n.slice(prefix.length + 1).includes('/') && allowed('SELECT', bucket, n, role)) out.push({ name: n.slice(prefix.length + 1), metadata: { size: v.length } }); else if (n.startsWith(prefix + '/') && n.slice(prefix.length + 1).includes('/')) { /* folders omitted */ } }
+        for (const [n, v] of B) { if (n.startsWith(prefix + '/') && !n.slice(prefix.length + 1).includes('/') && allowed('SELECT', bucket, n, role)) out.push({ name: n.slice(prefix.length + 1), updated_at: new Date(1.7e12 + (S.upd[bucket + '/' + n] || 0) * 1000).toISOString(), metadata: { size: v.length, eTag: '"' + crypto.createHash('md5').update(v).digest('hex') + '"' } }); else if (n.startsWith(prefix + '/') && n.slice(prefix.length + 1).includes('/')) { /* folders omitted */ } }
         // folder listing: Supabase returns sub-folders as entries without metadata; emulate for completeness
         ok('LIST'); return send(res, 200, out);
       }
@@ -44,7 +44,7 @@ function mock() {
         if (exists && !up) { ok('INSERT'); return send(res, 409, { statusCode: '409', error: 'Duplicate', message: 'The resource already exists' }); }
         if (exists && up && !(allowed('UPDATE', bucket, name, role) && allowed('SELECT', bucket, name, role))) return deny('UPDATE');
         if (S.failPuts > 0) { S.failPuts--; req.socket.destroy(); return; }
-        if (exists) S.prev[bucket + '/' + name] = B.get(name); B.set(name, Buffer.from(body)); ok(exists ? 'UPDATE' : 'INSERT'); return send(res, 200, { Key: bucket + '/' + name });
+        if (exists) S.prev[bucket + '/' + name] = B.get(name); B.set(name, Buffer.from(body)); S.upd[bucket + '/' + name] = ++S.tick; ok(exists ? 'UPDATE' : 'INSERT'); return send(res, 200, { Key: bucket + '/' + name });
       }
       if (req.method === 'DELETE') { if (!allowed('DELETE', bucket, name, role)) return deny('DELETE'); B.delete(name); ok('DELETE'); return send(res, 200, {}); }
       send(res, 405, {});

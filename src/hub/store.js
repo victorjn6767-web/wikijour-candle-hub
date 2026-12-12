@@ -44,17 +44,21 @@ class Store {
   // Immutable objects only (versioned month files fx/SYM/YYYY-MM.vN.m1.gz, content-addressed raw days): kept in memory for the life of this process so one run never downloads the same bytes twice.
   // Immutable objects only (month files fx/..vN.m1.gz and content-addressed raw days raw/..): memory for this process, plus an optional on-disk cache (HUB_CACHE_DIR) that survives between runs.
   // A cached copy is only trusted when it matches expectSha (callers pass the sha256 they already know); otherwise it is dropped and downloaded again.
-  async getImm(bucket, path, maxBytes, expectSha) {
+  async getImm(bucket, path, maxBytes, expectSha, fp) {
+    // fp = remote fingerprint (eTag|size|updated_at) taken from the CURRENT Supabase listing. The disk cache is used only when fp is given: the file name contains it, so ANY change of the remote object
+    // (even same name and same size) makes the cached copy unreachable and the object is downloaded again. Without fp the disk cache is bypassed completely (download + verify, as without a cache).
     const k = bucket + '/' + path, ok = b => b && (!expectSha || require('crypto').createHash('sha256').update(b).digest('hex') === expectSha), m = this.mem.get(k);
     if (ok(m)) { this.cs.mem++; return m; } this.mem.delete(k);
-    const f = this._df(bucket, path), fs = f && require('fs');
-    if (f) { try { const b = fs.readFileSync(f); if (expectSha && ok(b)) { this.mem.set(k, b); this.cs.disk++; const n = new Date(); try { fs.utimesSync(f, n, n); } catch (e) { /* touch is best effort */ } return b; } this.cs.dropped++; fs.unlinkSync(f); } catch (e) { /* miss */ } }   // no expectSha: a disk copy is not trusted (nothing to check it against)
-    const b = await this.get(bucket, path, maxBytes); if (!b) return b; this.cs.miss++; this.cs.dlBytes += b.length; this.mem.set(k, b); if (ok(b)) this._disk(bucket, path, b);
+    const f = fp ? this._df(bucket, path, fp) : null, fs = f && require('fs');
+    if (f) { try { const b = fs.readFileSync(f); if (expectSha && ok(b)) { this.mem.set(k, b); this.cs.disk++; const n = new Date(); try { fs.utimesSync(f, n, n); } catch (e) { /* touch is best effort */ } return b; } this.cs.dropped++; fs.unlinkSync(f); } catch (e) { /* miss */ } }
+    const b = await this.get(bucket, path, maxBytes); if (!b) return b; this.cs.miss++; this.cs.dlBytes += b.length; this.mem.set(k, b); if (f && ok(b)) this._disk(f, b);
     return b;
   }
-  remember(bucket, path, bytes) { this.mem.set(bucket + '/' + path, bytes); this._disk(bucket, path, bytes); }
-  _disk(bucket, path, b) { const f = this._df(bucket, path); if (!f) return; try { const fs = require('fs'); fs.mkdirSync(this.cacheDir, { recursive: true }); const t = f + '.' + process.pid + '.tmp'; fs.writeFileSync(t, b); fs.renameSync(t, f); } catch (e) { /* best effort */ } }
-  _df(bucket, path) { const immutable = (bucket === 'hub' && /^fx\/[^/]+\/[\d-]+\.v\d+\.m1\.gz$/.test(path)) || (bucket === 'hub-raw' && /^raw\//.test(path)); return this.cacheDir && immutable ? require('path').join(this.cacheDir, require('crypto').createHash('sha256').update(bucket + '/' + path).digest('hex')) : null; }
+  remember(bucket, path, bytes) { this.mem.set(bucket + '/' + path, bytes); }                    // same-run reuse only: a just-published file has no listing fingerprint yet, so it never goes to disk
+  _disk(f, b) { try { const fs = require('fs'); fs.mkdirSync(this.cacheDir, { recursive: true }); const t = f + '.' + process.pid + '.tmp'; fs.writeFileSync(t, b); fs.renameSync(t, f); } catch (e) { /* best effort */ } }
+  _df(bucket, path, fp) { const immutable = (bucket === 'hub' && /^fx\/[^/]+\/[\d-]+\.v\d+\.m1\.gz$/.test(path)) || (bucket === 'hub-raw' && /^raw\//.test(path)); return this.cacheDir && immutable ? require('path').join(this.cacheDir, require('crypto').createHash('sha256').update(bucket + '/' + path + '\0' + fp).digest('hex')) : null; }
+  // Fingerprint of a listing entry, or null when the listing does not carry what is needed (then nothing is cached for it).
+  static fingerprint(o) { const m = o && o.metadata; return m && m.eTag && m.size != null && o.updated_at ? `${m.eTag}|${m.size}|${o.updated_at}` : null; }
   // Disk cache housekeeping: files not used (touched) for maxAgeMs are removed, so the cache cannot grow without bound. Only cache copies are removed, never anything in Supabase.
   cacheInfo() { const fs = require('fs'), path = require('path'); let files = 0, bytes = 0; try { for (const f of fs.readdirSync(this.cacheDir)) { if (f.endsWith('.tmp')) continue; files++; bytes += fs.statSync(path.join(this.cacheDir, f)).size; } } catch (e) { /* no cache dir */ } return { files, bytes }; }
   pruneCache(maxAgeMs) { const fs = require('fs'), path = require('path'); let removed = 0; if (!this.cacheDir) return removed; try { for (const f of fs.readdirSync(this.cacheDir)) { const q = path.join(this.cacheDir, f); try { if (f.endsWith('.tmp') || Date.now() - fs.statSync(q).mtimeMs > maxAgeMs) { fs.unlinkSync(q); removed++; } } catch (e) { /* ignore */ } } } catch (e) { /* no cache dir */ } return removed; }

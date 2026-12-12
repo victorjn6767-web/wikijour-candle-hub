@@ -3,7 +3,7 @@
 //   official M1 day files that exist  ->  stored + used;   days not published yet  ->  provisional M1 from Dukascopy hourly ticks (replaced by the official day on a later run).
 // Publishes immutable month versions into the CANDIDATE manifest only; the separate sign job promotes it. No signing key, no Service Role key here. Env: HUB_*, optional DK_PROXY_URL, SYMBOLS_FILE, DK_TODAY/DK_NOW (tests).
 const fs = require('fs'), path = require('path');
-const { decode } = require('../src/wjm1'), { monthPath } = require('../src/hub/manifest'), { fetchDay } = require('../src/dukascopy'), { provisionalDays } = require('../src/dukascopy-ticks'), { Publisher } = require('../src/hub/publish'), { storeFor, fail } = require('../src/hub/env');
+const { decode } = require('../src/wjm1'), { monthPath } = require('../src/hub/manifest'), { fetchDay } = require('../src/dukascopy'), { provisionalDays } = require('../src/dukascopy-ticks'), { Store } = require('../src/hub/store'), { Publisher } = require('../src/hub/publish'), { storeFor, fail } = require('../src/hub/env');
 const NOW = process.env.DK_NOW ? Date.parse(process.env.DK_NOW) / 1e3 : Date.now() / 1e3, TODAY = new Date(NOW * 1e3).toISOString().slice(0, 10), PROV = process.env.HUB_PROVISIONAL !== '0';
 const BUDGET = +(process.env.BUDGET_SEC || 1500) * 1000, PER = +(process.env.PER_SYMBOL_SEC || 90) * 1000, t0 = Date.now(), ONLY = process.env.ONLY_SYMS ? process.env.ONLY_SYMS.split(',') : null;
 const WAIT = process.env.DK_WAIT_MS === undefined ? {} : { directWaitMs: +process.env.DK_WAIT_MS, proxyWaitMs: +process.env.DK_WAIT_MS };
@@ -16,6 +16,7 @@ const monthsBack = (last) => { const o = []; let [y, m] = cur.split('-').map(Num
 const isDue = d => d <= TODAY && new Date(d + 'T00:00:00Z').getUTCDay() !== 6;
 (async () => {
   const store = storeFor('HUB_WRITER'), shared = {}, rep = { backlog: 0, progress: 0, published: 0, unchanged: 0, prov: 0, rejected: 0, symbols: 0, partial: 0, skipped: [] }, out = {};
+  const monthLists = {}, monthFp = async (sym, p) => { if (!store.cacheDir) return null; const L = monthLists[sym] || (monthLists[sym] = await store.list('hub', `fx/${sym}`).catch(() => [])), o = L.find(q => `fx/${sym}/${q.name}` === p); return o ? Store.fingerprint(o) : null; };   // disk-cache validation: fingerprint from the CURRENT listing
   const loaded = []; for (const x of SYMS) { const pub = new Publisher({ store, sym: x.sym, digits: x.digits, shared }); await pub.load(); loaded.push([x, pub]); }
   let prevRep = {}; try { const pb = await store.get('hub-raw', 'state/PROGRESS.json'); if (pb) prevRep = JSON.parse(pb.toString('utf8')).symbols || {}; } catch (e) {}
   // QUEUE: every symbol, and for each one every non-final month from (its newest published month - 1) up to the current month, so no symbol or month is ever left out of the work list.
@@ -38,7 +39,7 @@ const isDue = d => d <= TODAY && new Date(d + 'T00:00:00Z').getUTCDay() !== 6;
       const s = await pub.syncDays(dates, getDay);
       const pend = dates.filter(d => !(pub.state.days[d] && pub.state.days[d].kind === 'ok'));
       let prev = new Map(), keep = new Map();                                              // provisional minutes already published for this month (never lose them to a flaky tick download)
-      try { const c = await pub.candidate(), e = c.symbols[x.sym] && c.symbols[x.sym].months[mo]; if (e) { const f = await store.getImm('hub', monthPath(x.sym, mo, e.v), 8 << 20, e.sha256); if (f) { const d = decode(f); let i = 0; for (const [code, len] of d.runs) { for (let j = 0; j < len; j++, i++) if (code === 1) { const r = d.rows[i], dt = new Date(r.t * 1e3).toISOString().slice(0, 10); const M2 = pend.includes(dt) ? prev : keep; (M2.get(dt) || M2.set(dt, []).get(dt)).push(r); } } } } } catch (e) { prev = new Map(); keep = new Map(); }
+      try { const c = await pub.candidate(), e = c.symbols[x.sym] && c.symbols[x.sym].months[mo]; if (e) { const f = await store.getImm('hub', monthPath(x.sym, mo, e.v), 8 << 20, e.sha256, await monthFp(x.sym, monthPath(x.sym, mo, e.v))); if (f) { const d = decode(f); let i = 0; for (const [code, len] of d.runs) { for (let j = 0; j < len; j++, i++) if (code === 1) { const r = d.rows[i], dt = new Date(r.t * 1e3).toISOString().slice(0, 10); const M2 = pend.includes(dt) ? prev : keep; (M2.get(dt) || M2.set(dt, []).get(dt)).push(r); } } } } } catch (e) { prev = new Map(); keep = new Map(); }
       const prov = PROV && pend.length ? await provisionalDays(x.dkid, pend, NOW, { prev, deadline: Math.min(t0 + BUDGET, Date.now() + PER) }) : null;
       // SELF-REPAIR: hours the last check found empty inside days that already have an official file are filled from ticks (marked provisional; official minutes are never touched). Healed rows are kept between runs.
       let fill = keep.size ? keep : null; pub.state.gt = pub.state.gt || {};
@@ -74,7 +75,7 @@ const isDue = d => d <= TODAY && new Date(d + 'T00:00:00Z').getUTCDay() !== 6;
   // CHECKER: minute-level uniformity check of everything now stored (last 10 days, every symbol) against the trading calendar and the other symbols; its gap list drives the next self-repair.
   let chk = {}; try {
     const w1 = Math.floor(NOW / 60) * 60, w0 = w1 - 10 * 86400, rowsBy = {}, cm0 = (await loaded[0][1].candidate()).symbols;
-    for (const x of SYMS) { const ts = [], ms = cm0[x.sym] && cm0[x.sym].months || {}; for (const mo of new Set([new Date(w0 * 1e3).toISOString().slice(0, 7), cur])) { const e = ms[mo]; if (!e) continue; const f = await store.getImm('hub', monthPath(x.sym, mo, e.v), 8 << 20, e.sha256); if (f) for (const r of decode(f).rows) if (r.t >= w0 && r.t < w1) ts.push(r.t); } rowsBy[x.sym] = ts.sort((a, b) => a - b); }
+    for (const x of SYMS) { const ts = [], ms = cm0[x.sym] && cm0[x.sym].months || {}; for (const mo of new Set([new Date(w0 * 1e3).toISOString().slice(0, 7), cur])) { const e = ms[mo]; if (!e) continue; const f = await store.getImm('hub', monthPath(x.sym, mo, e.v), 8 << 20, e.sha256, await monthFp(x.sym, monthPath(x.sym, mo, e.v))); if (f) for (const r of decode(f).rows) if (r.t >= w0 && r.t < w1) ts.push(r.t); } rowsBy[x.sym] = ts.sort((a, b) => a - b); }
     chk = require('../src/hub/check').check(rowsBy, w0, w1, { now: w1 });
   } catch (e) { console.log('checker failed: ' + (e && e.message || e)); }
   const { gapHours } = require('../src/hub/check');
