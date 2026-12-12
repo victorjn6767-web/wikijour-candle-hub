@@ -49,7 +49,7 @@ class Publisher {
       const d = `${month}-${String(day).padStart(2, '0')}`; if (new Date(d + 'T00:00:00Z').getUTCDay() === 6) continue;
       const st = this.state.days[d]; if (!st || (st.kind !== 'ok' && st.kind !== 'none')) { missing.push(d); continue; }
       if (st.kind === 'none') continue;
-      const b = await this.s.get('hub-raw', st.name);
+      const b = this.s.getImm && this.s.cacheDir ? await this.s.getImm('hub-raw', st.name, undefined, st.sha) : await this.s.get('hub-raw', st.name);   // immutable, sha-checked: only when the opt-in disk cache (HUB_CACHE_DIR) is on; otherwise every run re-reads and re-checks the remote object as before
       if (!b || sha256(b) !== st.sha || !validateDay(b, y, m, day).ok) { this.state.days[d] = { kind: 'fail' }; missing.push(d); continue; }
       let real = 0;
       for (const k of parseDay(lzmaDecode(b), Date.UTC(y, m - 1, day) / 1e3)) {
@@ -71,7 +71,7 @@ class Publisher {
       const d = `${month}-${String(day).padStart(2, '0')}`; if (new Date(d + 'T00:00:00Z').getUTCDay() === 6) continue;
       const st = this.state.days[d];
       if (st && st.kind === 'ok') {
-        const b = await this.s.get('hub-raw', st.name);
+        const b = this.s.getImm && this.s.cacheDir ? await this.s.getImm('hub-raw', st.name, undefined, st.sha) : await this.s.get('hub-raw', st.name);   // immutable, sha-checked: only when the opt-in disk cache (HUB_CACHE_DIR) is on; otherwise every run re-reads and re-checks the remote object as before
         if (b && sha256(b) === st.sha && validateDay(b, y, m, day).ok) { official++; const dr = [], ds = []; for (const k of parseDay(lzmaDecode(b), Date.UTC(y, m - 1, day) / 1e3)) { if (this.dropFiller && isFiller(k)) continue; dr.push(k); ds.push(0); lastOfficialClose = k.c; }
           const fr = fill && fill.get(d);   // self-repair: minutes that the official file lacks are filled from ticks (marked provisional); every official minute stays untouched
           if (fr && fr.length) { const have = new Set(dr.map(k => k.t)), add = fr.filter(k => !have.has(k.t) && Math.abs(k.o / (lastOfficialClose || k.o) - 1) < 0.03); if (add.length) { const all = dr.map((k, i) => [k, 0]).concat(add.map(k => [k, 1])).sort((a, b) => a[0].t - b[0].t); dr.length = 0; ds.length = 0; for (const [k, sc] of all) { dr.push(k); ds.push(sc); } filled += add.length; } }

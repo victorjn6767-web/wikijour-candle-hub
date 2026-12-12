@@ -11,7 +11,7 @@ function assertHubUrl(url, expectedHost) {
 class Store {
   // opts: { url, expectedHost, anonKey, email, password, fetch }
   constructor(o) {
-    this.base = assertHubUrl(o.url, o.expectedHost); this.anon = o.anonKey; this.email = o.email; this.password = o.password; this.fetch = o.fetch || fetch; this.token = null; this.mem = new Map();
+    this.base = assertHubUrl(o.url, o.expectedHost); this.anon = o.anonKey; this.email = o.email; this.password = o.password; this.fetch = o.fetch || fetch; this.token = null; this.mem = new Map(); this.cacheDir = o.cacheDir || process.env.HUB_CACHE_DIR || '';
     for (const k of ['anon', 'email', 'password']) Object.defineProperty(this, k, { enumerable: false, value: this[k], writable: true }); // keep secrets out of inspect/JSON
   }
   scrub(s) { let t = String(s); for (const v of [this.token, this.anon, this.password]) if (v && v.length >= 4) t = t.split(v).join('***'); return t; }
@@ -42,8 +42,19 @@ class Store {
     const b = Buffer.from(await r.arrayBuffer()); if (b.length > maxBytes) throw new HubError('object too large', 0); return b;
   }
   // Immutable objects only (versioned month files fx/SYM/YYYY-MM.vN.m1.gz, content-addressed raw days): kept in memory for the life of this process so one run never downloads the same bytes twice.
-  async getImm(bucket, path, maxBytes) { const k = bucket + '/' + path, c = this.mem.get(k); if (c) return c; const b = await this.get(bucket, path, maxBytes); if (b) this.mem.set(k, b); return b; }
-  remember(bucket, path, bytes) { this.mem.set(bucket + '/' + path, bytes); }
+  // Immutable objects only (month files fx/..vN.m1.gz and content-addressed raw days raw/..): memory for this process, plus an optional on-disk cache (HUB_CACHE_DIR) that survives between runs.
+  // A cached copy is only trusted when it matches expectSha (callers pass the sha256 they already know); otherwise it is dropped and downloaded again.
+  async getImm(bucket, path, maxBytes, expectSha) {
+    const k = bucket + '/' + path, ok = b => b && (!expectSha || require('crypto').createHash('sha256').update(b).digest('hex') === expectSha), m = this.mem.get(k);
+    if (ok(m)) return m; this.mem.delete(k);
+    const f = this._df(bucket, path), fs = f && require('fs');
+    if (f) { try { const b = fs.readFileSync(f); if (expectSha && ok(b)) { this.mem.set(k, b); return b; } fs.unlinkSync(f); } catch (e) { /* miss */ } }   // no expectSha: a disk copy is not trusted (nothing to check it against)
+    const b = await this.get(bucket, path, maxBytes); if (!b) return b; this.mem.set(k, b); if (ok(b)) this._disk(bucket, path, b);
+    return b;
+  }
+  remember(bucket, path, bytes) { this.mem.set(bucket + '/' + path, bytes); this._disk(bucket, path, bytes); }
+  _disk(bucket, path, b) { const f = this._df(bucket, path); if (!f) return; try { const fs = require('fs'); fs.mkdirSync(this.cacheDir, { recursive: true }); const t = f + '.' + process.pid + '.tmp'; fs.writeFileSync(t, b); fs.renameSync(t, f); } catch (e) { /* best effort */ } }
+  _df(bucket, path) { const immutable = (bucket === 'hub' && /^fx\/[^/]+\/[\d-]+\.v\d+\.m1\.gz$/.test(path)) || (bucket === 'hub-raw' && /^raw\//.test(path)); return this.cacheDir && immutable ? require('path').join(this.cacheDir, require('crypto').createHash('sha256').update(bucket + '/' + path).digest('hex')) : null; }
   async del(bucket, path) { const r = await this.req('DELETE', `${this.base}/storage/v1/object/${bucket}/${enc(path)}`); if (!r.ok) await this.fail(r, `delete ${bucket}/${path}`); await r.arrayBuffer(); return true; }
   async list(bucket, prefix) {
     const r = await this.req('POST', `${this.base}/storage/v1/object/list/${bucket}`, { headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prefix, limit: 1000 }) });
